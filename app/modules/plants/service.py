@@ -193,13 +193,18 @@ def add_growth_record(
     return rec
 
 
-def get_growth_records(db: Session, plant_id: int) -> list[GrowthRecord]:
-    get_plant(db, plant_id)
-    return list(db.scalars(
+def get_growth_records(db: Session, plant_id: int, include_ideal: bool = True) -> list[GrowthRecord]:
+    plant = get_plant(db, plant_id)
+    records = list(db.scalars(
         select(GrowthRecord)
         .where(GrowthRecord.plant_id == plant_id)
         .order_by(GrowthRecord.tanggal_pengamatan, GrowthRecord.id)
     ).unique().all())
+    if include_ideal:
+        for r in records:
+            age_days = r.umur_tanaman if r.umur_tanaman is not None else compute_umur_tanaman(plant, r.tanggal_pengamatan)
+            setattr(r, "ideal_height_cm", round(reference_height(max(age_days, 1)), 1))
+    return records
 
 
 def get_growth_record(db: Session, plant_id: int, record_id: int) -> GrowthRecord:
@@ -268,26 +273,22 @@ def growth_history_summary(records: list[GrowthRecord]) -> dict[str, Any]:
 
 
 # --------------------------------------------------------------- growth chart
-def build_growth_chart(db: Session, plant_id: int, label_mode: str = "day", include_reference: bool = True) -> dict:
+def build_growth_chart(
+    db: Session, plant_id: int, label_mode: str = "day",
+    include_reference: bool = True, include_datasets: bool = False,
+) -> dict:
     plant = get_plant(db, plant_id)
-    records = get_growth_records(db, plant_id)
+    records = get_growth_records(db, plant_id, include_ideal=False)
 
     dates = [r.tanggal_pengamatan for r in records]
     days = [r.umur_tanaman if r.umur_tanaman is not None else compute_umur_tanaman(plant, r.tanggal_pengamatan)
             for r in records]
     labels = [d.strftime("%d %b %Y") for d in dates] if label_mode == "date" else [f"HST {d}" for d in days]
 
-    def ds(key: str, label: str, unit: str, data: list, color: str, axis: str, dash: list[int] | None = None):
-        return {
-            "key": key, "label": label, "unit": unit, "data": data,
-            "borderColor": color, "backgroundColor": color + "33", "yAxisID": axis, "borderDash": dash,
-        }
-
     tinggi = [_flt(r.tinggi_cm) for r in records]
     daun = [float(r.jumlah_daun) if r.jumlah_daun is not None else None for r in records]
     berat = [_flt(r.berat_gram) for r in records]
     ec_list = [_flt(r.ec) for r in records]
-    ppm_list = [round(float(r.ec) * 700.0, 1) if r.ec is not None else None for r in records]
     ph_list = [_flt(r.ph_air) for r in records]
 
     series: dict[str, list[float | None]] = {
@@ -295,26 +296,12 @@ def build_growth_chart(db: Session, plant_id: int, label_mode: str = "day", incl
         "jumlah_daun": daun,
         "berat_gram": berat,
         "ec": ec_list,
-        "ppm_level": ppm_list,
         "ph_air": ph_list,
-        # alias kompatibilitas Chart.js pada prompt
-        "height_cm": tinggi,
-        "leaf_count": daun,
     }
-    datasets = [
-        ds("height_cm", "Tinggi Tanaman", "cm", tinggi, "#22c55e", "y"),
-        ds("leaf_count", "Jumlah Daun", "helai", daun, "#3b82f6", "y"),
-        ds("berat_gram", "Berat Tanaman", "g", berat, "#06b6d4", "y"),
-        ds("ec", "EC Nutrisi", "mS/cm", ec_list, "#10b981", "y2"),
-        ds("ppm_level", "Nutrisi (PPM ~ EC×700)", "ppm", ppm_list, "#f59e0b", "y1"),
-        ds("ph_air", "pH Air", "pH", ph_list, "#a855f7", "y2"),
-    ]
     if include_reference:
         series["ideal_height_cm"] = [round(reference_height(max(d, 1)), 1) for d in days]
-        datasets.append(ds("ideal_height_cm", "Tinggi Ideal (Referensi)", "cm",
-                           series["ideal_height_cm"], "#94a3b8", "y", [6, 4]))
 
-    return {
+    result: dict[str, Any] = {
         "plant_id": plant.id,
         "kode_tanaman": plant.kode_tanaman,
         "varietas": plant.varietas,
@@ -323,6 +310,26 @@ def build_growth_chart(db: Session, plant_id: int, label_mode: str = "day", incl
         "labels": labels,
         "dates": dates,
         "days_after_planting": days,
-        "datasets": datasets,
         "series": series,
     }
+
+    if include_datasets:
+        def ds(key: str, label: str, unit: str, data: list, color: str, axis: str, dash: list[int] | None = None):
+            return {
+                "key": key, "label": label, "unit": unit, "data": data,
+                "borderColor": color, "backgroundColor": color + "33", "yAxisID": axis, "borderDash": dash,
+            }
+
+        datasets = [
+            ds("tinggi_cm", "Tinggi Tanaman", "cm", tinggi, "#22c55e", "y"),
+            ds("jumlah_daun", "Jumlah Daun", "helai", daun, "#3b82f6", "y"),
+            ds("berat_gram", "Berat Tanaman", "g", berat, "#06b6d4", "y"),
+            ds("ec", "EC Nutrisi", "mS/cm", ec_list, "#10b981", "y2"),
+            ds("ph_air", "pH Air", "pH", ph_list, "#a855f7", "y2"),
+        ]
+        if include_reference:
+            datasets.append(ds("ideal_height_cm", "Tinggi Ideal (Referensi)", "cm",
+                               series["ideal_height_cm"], "#94a3b8", "y", [6, 4]))
+        result["datasets"] = datasets
+
+    return result

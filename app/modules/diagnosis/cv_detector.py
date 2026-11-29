@@ -34,8 +34,18 @@ logger = logging.getLogger(__name__)
 os.environ.setdefault("YOLO_CONFIG_DIR", str((BASE_DIR / ".ultralytics").resolve()))
 
 # ---------------------------------------------------------------------------
-# Label kelas model YOLO dan Fallback
+# Label kelas model EfficientNetV2-S (model4), YOLO, dan Fallback
 # ---------------------------------------------------------------------------
+MODEL4_CLASSES: list[str] = [
+    "Bacterial",
+    "Downy_mildew",
+    "Lettuce - Anthracnose",
+    "Powdery_mildew",
+    "Septoria_Blight",
+    "Healthy",
+    "Lettuce Mosaic Virus",
+]
+
 YOLO_CLASSES: list[str] = [
     "Bacterial",
     "Downy_mildew",
@@ -51,10 +61,31 @@ FALLBACK_CLASSES: list[str] = [
     "Downy Mildew",
 ]
 
-# Gabungan seluruh label kelas yang didukung untuk filter & metadata
-CLASS_LABELS: list[str] = YOLO_CLASSES + [c for c in FALLBACK_CLASSES if c not in YOLO_CLASSES]
+_LABEL_CANONICAL_MAP: dict[str, str] = {
+    "healthy": "Healthy",
+    "bacterial": "Bacterial",
+    "downy_mildew": "Downy_mildew",
+    "downy mildew": "Downy_mildew",
+    "powdery_mildew": "Powdery_mildew",
+    "powdery mildew": "Powdery_mildew",
+    "septoria_blight": "Septoria_Blight",
+    "septoria blight": "Septoria_Blight",
+    "lettuce mosaic virus": "Lettuce Mosaic Virus",
+    "lettuce_mosaic_virus": "Lettuce Mosaic Virus",
+    "lettuce - anthracnose": "Lettuce - Anthracnose",
+    "anthracnose": "Lettuce - Anthracnose",
+}
 
-IMG_SIZE = 224
+
+def normalize_disease_label(raw_label: str) -> str:
+    clean = str(raw_label or "").strip()
+    return _LABEL_CANONICAL_MAP.get(clean.lower(), clean)
+
+
+# Gabungan seluruh label kelas yang didukung untuk filter & metadata
+CLASS_LABELS: list[str] = list(dict.fromkeys([*MODEL4_CLASSES, *YOLO_CLASSES, *FALLBACK_CLASSES]))
+
+IMG_SIZE = 300
 IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
 IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 
@@ -128,7 +159,7 @@ DISEASE_KB: dict[str, dict[str, Any]] = {
         "disease_info": (
             "Disebabkan oleh jamur Septoria lactucae. Gejala berupa bercak daun nekrotik tidak beraturan yang membesar, "
             "berwarna cokelat zaitun hingga cokelat tua dengan bintik-bintik hitam kecil (piknidia) di tengah bercak. Sering "
-            "menyerang daun tua di bagian bawah terlebih dahulu dan menyebar ke atas lewat percikan air nutrisi.",
+            "menyerang daun tua di bagian bawah terlebih dahulu dan menyebar ke atas lewat percikan air nutrisi."
         ),
         "summary": "Terdeteksi bercak nekrotik hawar Septoria dengan risiko penyebaran ke helai daun lain.",
         "treatments": [
@@ -136,6 +167,21 @@ DISEASE_KB: dict[str, dict[str, Any]] = {
             "Hindari penyiraman atau percikan air langsung ke atas daun (hindari overhead watering).",
             "Aplikasikan fungisida protektif berbahan tembaga atau fungisida kontak berspektrum luas sesuai petunjuk teknis.",
             "Pastikan sirkulasi udara baik dan bersihkan sisa-sisa daun mati di sekitar instalasi.",
+        ],
+    },
+    "Lettuce - Anthracnose": {
+        "display": "Anthracnose (Antraknosa Selada)",
+        "disease_info": (
+            "Penyakit antraknosa daun selada disebabkan oleh jamur Microdochium panattonianum (atau Colletotrichum spp.). "
+            "Gejala awal berupa bercak kecil basah kecokelatan pada daun tua yang membesar menjadi bercak cokelat pucat "
+            "hingga gelap dengan pusat cekung atau kering berlubang (shot-hole). Menyebar cepat lewat percikan air & kelembapan tinggi."
+        ),
+        "summary": "Terdeteksi bercak antraknosa akibat infeksi jamur Microdochium / Colletotrichum pada daun selada.",
+        "treatments": [
+            "Segera petik dan musnahkan helai daun atau tanaman yang bergejala antraknosa agar spora tidak menular.",
+            "Hentikan percikan/penyiraman dari atas daun dan turunkan kelembapan greenhouse < 80% dengan ventilasi/kipas.",
+            "Aplikasikan fungisida protektif berbahan aktif tembaga (copper) atau fungisida spesifik sesuai dosis label.",
+            "Sterilkan talang, netpot, dan area instalasi setelah panen karena spora dapat bertahan di sisa jaringan tanaman.",
         ],
     },
 
@@ -240,26 +286,58 @@ class LettuceDiagnosisDetector:
         if self._initialized:
             return
         self._model: Any = None
-        self._backend: str | None = None  # "yolo" | "torch" | "keras" | "onnx"
+        self._backend: str | None = None  # "efficientnet_v2_s" | "yolo" | "torch" | "keras" | "onnx"
         self._temperature: float = 1.0
+        self._img_size: int = IMG_SIZE
+        self._mean: np.ndarray = IMAGENET_MEAN
+        self._std: np.ndarray = IMAGENET_STD
         self._classes: list[str] = list(CLASS_LABELS)
         self.model_version = "hsv-color-heuristic-v1"
         self.is_loaded = False
         self._initialized = True
 
+    @staticmethod
+    def _build_torch_classifier(model_name: str, num_classes: int, dropout: float = 0.35):
+        import torch.nn as nn
+        from torchvision import models
+
+        name = model_name.lower()
+        if "efficientnet_v2_s" in name:
+            net = models.efficientnet_v2_s(weights=None)
+        elif "efficientnet_v2_m" in name:
+            net = models.efficientnet_v2_m(weights=None)
+        elif "efficientnet_b0" in name:
+            net = models.efficientnet_b0(weights=None)
+        else:
+            builder = getattr(models, name, None)
+            if builder is None:
+                raise RuntimeError(f"Arsitektur torchvision '{model_name}' tidak dikenali.")
+            net = builder(weights=None)
+
+        in_features = net.classifier[1].in_features
+        net.classifier = nn.Sequential(
+            nn.Dropout(p=dropout, inplace=True),
+            nn.Linear(in_features, num_classes),
+        )
+        return net
+
     # ------------------------------------------------------------------ load
     def load(self, model_dir: Path | None = None) -> None:
+        import json
+
         model_dir = model_dir or settings.ML_MODELS_DIR
         possible_dirs = [
             model_dir,
-            BASE_DIR.parent / "model",
             BASE_DIR / "ml_models",
+            BASE_DIR.parent / "model4",
+            BASE_DIR.parent / "model",
         ]
 
         # 1. Cari file model
         model_path: Path | None = None
         candidate_names = [
-            getattr(settings, "DIAGNOSIS_MODEL_FILE", "best_lettuce_yolo26_v2.pt"),
+            getattr(settings, "DIAGNOSIS_MODEL_FILE", "best_efficientnet_v2_s_disease_lettuce_7cls.pth"),
+            "best_efficientnet_v2_s_disease_lettuce_7cls.pth",
             "best_lettuce_yolo26_v2.pt",
             "lettuce_diagnosis.pt",
         ]
@@ -272,7 +350,77 @@ class LettuceDiagnosisDetector:
             if model_path:
                 break
 
-        # 2. Cari file temperature scaling
+        if not model_path or not model_path.exists():
+            logger.warning("[AI-2] File model diagnosis tidak ditemukan di %s - memakai fallback heuristic.", model_dir)
+            self.is_loaded = True
+            return
+
+        # 2. Baca metadata opsional di sekitar model
+        meta: dict[str, Any] = {}
+        for meta_name in ("disease_model_metadata.json", "model_metadata.json"):
+            mpath = model_path.parent / meta_name
+            if mpath.exists():
+                try:
+                    loaded = json.loads(mpath.read_text(encoding="utf-8"))
+                    if isinstance(loaded, dict):
+                        meta = loaded
+                        break
+                except Exception as exc:
+                    logger.warning("[AI-2] Gagal membaca metadata %s: %s", mpath, exc)
+
+        suffix = model_path.suffix.lower()
+        is_yolo_file = "yolo" in model_path.name.lower() or suffix == ".pt"
+        logger.info("[AI-2] Memuat model diagnosis dari %s ...", model_path)
+
+        # 3. PyTorch CNN checkpoint (mis. EfficientNetV2-S `.pth` dari model4)
+        if suffix == ".pth" and not is_yolo_file:
+            try:
+                import torch  # noqa: WPS433
+
+                ckpt = torch.load(str(model_path), map_location="cpu", weights_only=False)
+                if isinstance(ckpt, dict) and ("state_dict" in ckpt or "model_state_dict" in ckpt):
+                    model_name = str(ckpt.get("model_name") or meta.get("model_name") or "efficientnet_v2_s")
+                    raw_classes = list(ckpt.get("class_names") or meta.get("class_names") or MODEL4_CLASSES)
+                    classes = [normalize_disease_label(str(c)) for c in raw_classes]
+                    img_size = int(ckpt.get("img_size") or meta.get("img_size") or IMG_SIZE)
+                    dropout = float(ckpt.get("dropout") or 0.35)
+                    temp_raw = ckpt.get("temperature") or meta.get("temperature")
+                    self._temperature = float(temp_raw) if temp_raw and float(temp_raw) > 0 else 1.0
+
+                    mean_cfg = meta.get("mean")
+                    std_cfg = meta.get("std")
+                    if isinstance(mean_cfg, list) and len(mean_cfg) == 3:
+                        self._mean = np.array(mean_cfg, dtype=np.float32)
+                    if isinstance(std_cfg, list) and len(std_cfg) == 3:
+                        self._std = np.array(std_cfg, dtype=np.float32)
+
+                    state_dict = ckpt.get("state_dict") or ckpt.get("model_state_dict")
+                    net = self._build_torch_classifier(model_name, num_classes=len(classes), dropout=dropout)
+                    net.load_state_dict(state_dict, strict=True)
+                    net.eval()
+
+                    self._model = net
+                    self._backend = model_name
+                    self._classes = classes
+                    self._img_size = img_size
+                    self.model_version = (
+                        f"{model_path.name} ({model_name}, {len(classes)} cls, img={img_size}, T={self._temperature:.3f})"
+                    )
+                    logger.info(
+                        "[AI-2] Model %s (%d kelas: %s, img=%d, T=%.4f) berhasil dimuat dari %s",
+                        model_name,
+                        len(self._classes),
+                        ", ".join(self._classes),
+                        self._img_size,
+                        self._temperature,
+                        model_path,
+                    )
+                    self.is_loaded = True
+                    return
+            except Exception as pth_err:
+                logger.warning("[AI-2] Gagal memuat checkpoint PyTorch %s: %s", model_path, pth_err)
+
+        # 4. Temperature scaling eksternal (umumnya untuk YOLO)
         temp_file = getattr(settings, "DIAGNOSIS_TEMPERATURE_FILE", "temperature.txt")
         for pdir in possible_dirs:
             tcandidate = pdir / temp_file
@@ -286,24 +434,17 @@ class LettuceDiagnosisDetector:
                     logger.warning("[AI-2] Gagal membaca temperature scaling dari %s: %s", tcandidate, exc)
                 break
 
-        if not model_path or not model_path.exists():
-            logger.warning("[AI-2] File model diagnosis tidak ditemukan di %s - memakai fallback heuristic.", model_dir)
-            self.is_loaded = True
-            return
-
-        suffix = model_path.suffix.lower()
-        logger.info("[AI-2] Memuat model diagnosis dari %s ...", model_path)
-
-        # 3. Mencoba memuat model menggunakan Ultralytics YOLO
-        if suffix in (".pt", ".pth") or "yolo" in model_path.name.lower():
+        # 5. Mencoba memuat model menggunakan Ultralytics YOLO
+        if is_yolo_file or suffix == ".pt":
             try:
                 from ultralytics import YOLO  # noqa: WPS433
 
                 yolo = YOLO(str(model_path))
                 self._model = yolo
                 self._backend = "yolo"
+                self._img_size = 224
                 if hasattr(yolo, "names") and isinstance(yolo.names, dict):
-                    self._classes = [yolo.names[i] for i in sorted(yolo.names.keys())]
+                    self._classes = [normalize_disease_label(str(yolo.names[i])) for i in sorted(yolo.names.keys())]
                 self.model_version = f"{model_path.name} (YOLO, T={self._temperature:.3f})"
                 logger.info(
                     "[AI-2] Model YOLO (%d kelas: %s) berhasil dimuat dari %s dengan T=%.4f",
@@ -317,7 +458,7 @@ class LettuceDiagnosisDetector:
             except Exception as yolo_err:
                 logger.warning("[AI-2] Ultralytics YOLO load gagal: %s. Mencoba PyTorch standard...", yolo_err)
 
-        # 4. Standard PyTorch fallback
+        # 6. Standard PyTorch fallback (model object utuh)
         if suffix in (".pt", ".pth"):
             try:
                 import torch  # noqa: WPS433
@@ -419,10 +560,11 @@ class LettuceDiagnosisDetector:
 
     # ---------------------------------------------------- CNN model inference
     def _predict_with_cnn(self, image: Image.Image) -> np.ndarray:
-        arr = np.asarray(image.resize((IMG_SIZE, IMG_SIZE)), dtype=np.float32) / 255.0
-        arr = (arr - IMAGENET_MEAN) / IMAGENET_STD
+        img_size = self._img_size or IMG_SIZE
+        arr = np.asarray(image.resize((img_size, img_size), Image.Resampling.BILINEAR), dtype=np.float32) / 255.0
+        arr = (arr - self._mean) / self._std
 
-        if self._backend == "torch":
+        if self._backend in ("torch", "efficientnet_v2_s", "efficientnet_v2_m", "efficientnet_b0"):
             import torch  # noqa: WPS433
 
             tensor = torch.from_numpy(arr.transpose(2, 0, 1)).unsqueeze(0)
@@ -439,7 +581,13 @@ class LettuceDiagnosisDetector:
 
         logits = np.asarray(logits, dtype=np.float64).ravel()
         already_prob = np.all(logits >= 0) and abs(float(logits.sum()) - 1.0) < 1e-3
-        return logits if already_prob else _softmax(logits)
+        if already_prob:
+            if self._temperature > 0 and abs(self._temperature - 1.0) > 1e-4:
+                return _softmax(np.log(np.clip(logits, 1e-9, 1.0)) / self._temperature)
+            return logits
+        if self._temperature > 0 and abs(self._temperature - 1.0) > 1e-4:
+            logits = logits / self._temperature
+        return _softmax(logits)
 
     # ------------------------------------------------ fallback: color features
     @staticmethod
@@ -514,6 +662,8 @@ class LettuceDiagnosisDetector:
             notes.append("Infeksi embun tepung. Hindari kelebihan Nitrogen yang menyebabkan daun terlalu lunak dan mudah ditembus spora.")
         elif label == "Septoria_Blight":
             notes.append("Hawar daun Septoria. Pastikan kecukupan Kalium (K) untuk memperkuat ketahanan dinding sel daun terhadap penetrasi jamur.")
+        elif label == "Lettuce - Anthracnose":
+            notes.append("Infeksi jamur Antraknosa. Jaga keseimbangan Kalium (K) & Kalsium (Ca) untuk ketahanan kutikula daun dan kurangi kelembapan.")
 
         if f["yellow_ratio"] >= 0.20 and label not in ("Downy_mildew", "Downy Mildew", "Lettuce Mosaic Virus"):
             notes.append("Terdeteksi klorosis/menguning merata: kemungkinan kekurangan Nitrogen (N).")

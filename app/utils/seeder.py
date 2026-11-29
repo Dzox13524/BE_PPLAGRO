@@ -91,7 +91,22 @@ def _seed_knowledge_base(db) -> None:
                 gejala="Bercak nekrotik tidak beraturan berwarna cokelat zaitun hingga cokelat tua dengan bintik-bintik hitam kecil (piknidia) di tengah bercak.",
                 penanganan_awal="Petik dan musnahkan daun tua bergejala, hindari penyiraman overhead, aplikasikan fungisida tembaga/kontak, dan bersihkan sisa daun mati.",
             ),
+            DiseaseInfo(
+                nama_penyakit="Lettuce - Anthracnose (Antraknosa Selada)",
+                deskripsi="Penyakit antraknosa daun selada akibat jamur Microdochium panattonianum / Colletotrichum spp. yang memicu bercak berlubang.",
+                gejala="Bercak kecil basah kecokelatan yang meluas menjadi cokelat pucat hingga gelap dengan pusat cekung atau kering berlubang (shot-hole).",
+                penanganan_awal="Petik dan musnahkan daun terinfeksi, hentikan percikan air dari atas daun, turunkan kelembapan < 80%, dan aplikasikan fungisida tembaga sesuai dosis.",
+            ),
         ])
+    elif not db.scalar(select(DiseaseInfo).where(DiseaseInfo.nama_penyakit.ilike("%Anthracnose%"))):
+        db.add(
+            DiseaseInfo(
+                nama_penyakit="Lettuce - Anthracnose (Antraknosa Selada)",
+                deskripsi="Penyakit antraknosa daun selada akibat jamur Microdochium panattonianum / Colletotrichum spp. yang memicu bercak berlubang.",
+                gejala="Bercak kecil basah kecokelatan yang meluas menjadi cokelat pucat hingga gelap dengan pusat cekung atau kering berlubang (shot-hole).",
+                penanganan_awal="Petik dan musnahkan daun terinfeksi, hentikan percikan air dari atas daun, turunkan kelembapan < 80%, dan aplikasikan fungisida tembaga sesuai dosis.",
+            )
+        )
 
     if not db.scalar(select(func.count(NutritionCondition.id))):
         db.add_all([
@@ -130,7 +145,24 @@ def _seed_knowledge_base(db) -> None:
                 gejala="Daun hijau sangat gelap, rapuh, dan berisiko akumulasi nitrat tinggi.",
                 penanganan_awal="Turunkan EC larutan dengan menambah air baku; bilas air biasa 1 - 2 hari sebelum panen.",
             ),
+            NutritionCondition(
+                nama_kondisi="Kekurangan Fosfor (P)",
+                unsur_nutrisi="Fosfor (P)",
+                deskripsi="Defisiensi fosfor menghambat transfer energi (ATP) dan perkembangan akar serta pembentukan daun baru.",
+                gejala="Daun tua berwarna hijau gelap kusam hingga keunguan/kemerahan pada tepi atau tulang daun, pertumbuhan melambat.",
+                penanganan_awal="Periksa pH larutan (jaga pada pH 5.5 - 6.5 agar fosfat terserap optimal) dan tambahkan nutrisi mengandung Fosfat (MKP / AB Mix).",
+            ),
         ])
+    elif not db.scalar(select(NutritionCondition).where(NutritionCondition.nama_kondisi.ilike("%Fosfor%"))):
+        db.add(
+            NutritionCondition(
+                nama_kondisi="Kekurangan Fosfor (P)",
+                unsur_nutrisi="Fosfor (P)",
+                deskripsi="Defisiensi fosfor menghambat transfer energi (ATP) dan perkembangan akar serta pembentukan daun baru.",
+                gejala="Daun tua berwarna hijau gelap kusam hingga keunguan/kemerahan pada tepi atau tulang daun, pertumbuhan melambat.",
+                penanganan_awal="Periksa pH larutan (jaga pada pH 5.5 - 6.5 agar fosfat terserap optimal) dan tambahkan nutrisi mengandung Fosfat (MKP / AB Mix).",
+            )
+        )
     db.flush()
 
 

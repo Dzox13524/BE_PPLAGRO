@@ -1,56 +1,98 @@
-"""Schemas AI 2 - Diagnosis Kesehatan Tanaman (`diagnosis_records`) sesuai ERD `hidroponik_selada`."""
+"""Schemas AI Diagnosis Kesehatan & Nutrisi Tanaman (`diagnosis_records`) sesuai ERD `hidroponik_selada`."""
+import json
 from datetime import datetime
+from typing import Any
 
-from pydantic import BaseModel, ConfigDict, computed_field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
-from app.common.enums import PlantPart
-from app.modules.knowledge_base.schemas import DiseaseInfoOut, NutritionConditionOut
+from app.modules.diagnosis.nutrient_detector import NUTRITION_KB
+from app.modules.diagnosis.recommendations import extract_disease_symptoms, extract_nutrition_symptoms
+from app.modules.knowledge_base.schemas import DiseaseInfoBrief, NutritionConditionBrief
 from app.utils.file_handler import build_public_url
 
 
-class DiagnosisOut(BaseModel):
-    """Representasi lengkap baris `diagnosis_records` beserta relasi `disease_infos` & `nutrition_conditions`,
-    serta field ringkasan (`diagnosis_result`, `nutrient_condition`, `disease_info`, `plant_condition_summary`)
-    sesuai kontrak prompt untuk Frontend Laravel."""
+def _safe_json_loads(raw: str | None, fallback: Any) -> Any:
+    if not raw:
+        return fallback
+    try:
+        return json.loads(raw)
+    except Exception:
+        return fallback
 
+
+class StockRecommendationItem(BaseModel):
+    product_name: str
+    inventory_name: str | None = None
+    available: bool
+    action_label: str
+    jumlah_stok: float | None = None
+    satuan: str | None = None
+    is_low_stock: bool = False
+    for_conditions: list[str] = Field(default_factory=list)
+    reason: str
+    usage_tip: str
+
+
+class DiagnosisStatsOut(BaseModel):
+    total: int
+    healthy_count: int
+    health_percentage: float
+    stats_by_label: dict[str, int] = Field(default_factory=dict)
+
+
+class _DiagnosisBase(BaseModel):
     model_config = ConfigDict(from_attributes=True, protected_namespaces=())
 
-    # Kolom asli tabel `diagnosis_records` (ERD)
     id: int
     plant_id: int
     kode_tanaman: str | None = None
     nama_tanaman: str | None = None
-    varietas: str | None = None
-    diagnosed_by: int | None = None
     diagnosed_by_nama: str | None = None
     tanggal_diagnosis: datetime
-    image_path: str
-    plant_part: PlantPart | None = None
+    image_path: str = Field(exclude=True)
     kelas_diagnosis: str
     confidence: float | None = None
-    disease_info_id: int | None = None
-    nutrition_condition_id: int | None = None
-    model: str
-    versi_model: str | None = None
-    sumber_data: str | None = None
+    kelas_nutrisi: str | None = None
+    status_nutrisi: str | None = None
+    nutrition_confidence: float | None = None
+    nutrition_predictions_json: str | None = Field(default=None, exclude=True)
     keterangan: str | None = None
     rekomendasi: str | None = None
-    created_at: datetime | None = None
 
-    # Objek relasi basis pengetahuan
-    disease_info_rel: DiseaseInfoOut | None = None
-    nutrition_condition_rel: NutritionConditionOut | None = None
+    disease_info_rel: DiseaseInfoBrief | None = None
+    nutrition_condition_rel: NutritionConditionBrief | None = None
+    stock_recommendations: list[StockRecommendationItem] = Field(default_factory=list)
 
     @computed_field  # type: ignore[prop-decorator]
     @property
     def image_url(self) -> str | None:
         return build_public_url(self.image_path)
 
-    # ---- Field kontrak prompt (kompatibilitas langsung untuk Laravel) ----
     @computed_field  # type: ignore[prop-decorator]
     @property
-    def diagnosis_result(self) -> str:
-        return self.disease_info_rel.nama_penyakit if self.disease_info_rel else self.kelas_diagnosis
+    def nutrition_top_predictions(self) -> list[dict[str, Any]]:
+        parsed = _safe_json_loads(self.nutrition_predictions_json, [])
+        return parsed if isinstance(parsed, list) else []
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def nutrition_result(self) -> str | None:
+        if not self.kelas_nutrisi:
+            return None
+        labels = [s.strip() for s in self.kelas_nutrisi.split(",") if s.strip()]
+        if not labels:
+            return None
+        return " + ".join(NUTRITION_KB.get(lbl, {}).get("display", lbl) for lbl in labels)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def disease_symptoms(self) -> str | None:
+        return extract_disease_symptoms(self)  # type: ignore[arg-type]
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def nutrition_symptoms(self) -> str | None:
+        return extract_nutrition_symptoms(self)  # type: ignore[arg-type]
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -58,62 +100,20 @@ class DiagnosisOut(BaseModel):
         if self.nutrition_condition_rel:
             nc = self.nutrition_condition_rel
             unsur = f" ({nc.unsur_nutrisi})" if nc.unsur_nutrisi else ""
+            if self.kelas_nutrisi and "," in self.kelas_nutrisi:
+                return f"{self.nutrition_result or self.kelas_nutrisi} — {nc.deskripsi or ''}".strip(" —")
             return f"{nc.nama_kondisi}{unsur}: {nc.deskripsi or ''}".strip(": ")
-        return "Normal"
-
-    @computed_field  # type: ignore[prop-decorator]
-    @property
-    def disease_info(self) -> str:
-        if self.disease_info_rel:
-            di = self.disease_info_rel
-            parts = [p for p in (di.deskripsi, f"Gejala: {di.gejala}" if di.gejala else None) if p]
-            return " ".join(parts)
-        return self.keterangan or ""
-
-    @computed_field  # type: ignore[prop-decorator]
-    @property
-    def plant_condition_summary(self) -> str:
-        parts = [p for p in (self.keterangan, self.rekomendasi) if p]
-        return " ".join(parts)
+        return self.nutrition_result or self.kelas_nutrisi or "Normal"
 
 
-class DiagnosisListItem(BaseModel):
-    """Item ringkas untuk `GET /diagnosis/history`."""
+class DiagnosisOut(_DiagnosisBase):
+    """Representasi hasil diagnosis lengkap (dipakai `POST /predict` & `GET /diagnosis/{id}`)."""
 
-    model_config = ConfigDict(from_attributes=True)
-
-    id: int
-    plant_id: int
-    kode_tanaman: str | None = None
-    nama_tanaman: str | None = None
-    varietas: str | None = None
-    tanggal_diagnosis: datetime
-    image_path: str
-    plant_part: PlantPart | None = None
-    kelas_diagnosis: str
-    confidence: float | None = None
-    disease_info_id: int | None = None
-    nutrition_condition_id: int | None = None
     model: str
     versi_model: str | None = None
-    keterangan: str | None = None
-    rekomendasi: str | None = None
-    diagnosed_by_nama: str | None = None
-    created_at: datetime | None = None
-    disease_info_rel: DiseaseInfoOut | None = None
-    nutrition_condition_rel: NutritionConditionOut | None = None
+    nutrition_model: str | None = None
+    nutrition_versi_model: str | None = None
 
-    @computed_field  # type: ignore[prop-decorator]
-    @property
-    def image_url(self) -> str | None:
-        return build_public_url(self.image_path)
 
-    @computed_field  # type: ignore[prop-decorator]
-    @property
-    def diagnosis_result(self) -> str:
-        return self.disease_info_rel.nama_penyakit if self.disease_info_rel else self.kelas_diagnosis
-
-    @computed_field  # type: ignore[prop-decorator]
-    @property
-    def nutrient_condition(self) -> str:
-        return self.nutrition_condition_rel.nama_kondisi if self.nutrition_condition_rel else "Normal"
+class DiagnosisListItem(_DiagnosisBase):
+    """Item riwayat diagnosis ringkas untuk `GET /diagnosis/history`."""

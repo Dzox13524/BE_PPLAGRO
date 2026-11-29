@@ -68,14 +68,11 @@ class StockMovementOut(BaseModel):
     inventory_item_id: int
     nama_barang: str | None = None
     satuan: str | None = None
-    jenis_barang: str | None = None
-    recorded_by: int
     recorded_by_nama: str | None = None
     jenis_pergerakan: StockMovementType
     jumlah: float
     tanggal: datetime
     keterangan: str | None = None
-    created_at: datetime | None = None
 
 
 class StockOut(BaseModel):
@@ -88,10 +85,6 @@ class StockOut(BaseModel):
     jumlah_stok: float
     stok_minimum: float | None = 0
     keterangan: str | None = None
-    created_by: int
-    created_by_nama: str | None = None
-    created_at: datetime | None = None
-    updated_at: datetime | None = None
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -105,10 +98,7 @@ class StockDetailOut(StockOut):
 
 # ------------------------- Planted overview -------------------------
 class LatestGrowthBrief(BaseModel):
-    tanggal_pengamatan: datetime
-    umur_tanaman: int | None
     tinggi_cm: float | None = None
-    jumlah_daun: int | None = None
     berat_gram: float | None = None
     ph_air: float | None = None
     ec: float | None = None
@@ -131,8 +121,5 @@ class PlantedBatchBrief(BaseModel):
 class PlantedOverviewOut(BaseModel):
     total_active_plants: int
     by_status: dict[str, int]
-    by_varietas: dict[str, int]
-    upcoming_harvest_7_days: list[PlantedBatchBrief]
-    overdue_harvest: list[PlantedBatchBrief]
     plants: list[PlantedBatchBrief]
     stock_summary: dict[str, int]

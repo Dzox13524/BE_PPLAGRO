@@ -197,17 +197,13 @@ def planted_overview(db: Session) -> dict[str, Any]:
             latest_records[rec.plant_id] = rec
 
     by_status: dict[str, int] = {s.value: 0 for s in ACTIVE_PLANT_STATUSES}
-    by_varietas: dict[str, int] = {}
-    batches, upcoming, overdue = [], [], []
+    batches = []
 
     for p in plants:
         by_status[p.status.value] = by_status.get(p.status.value, 0) + 1
-        varietas = p.varietas or "Tidak diketahui"
-        by_varietas[varietas] = by_varietas.get(varietas, 0) + 1
-
         days_to_harvest = (p.tanggal_panen - today).days if p.tanggal_panen else None
         rec = latest_records.get(p.id)
-        brief = {
+        batches.append({
             "id": p.id,
             "kode_tanaman": p.kode_tanaman,
             "nama": p.nama,
@@ -219,28 +215,16 @@ def planted_overview(db: Session) -> dict[str, Any]:
             "hari_menuju_panen": days_to_harvest,
             "keterangan": p.keterangan,
             "latest_growth": {
-                "tanggal_pengamatan": rec.tanggal_pengamatan,
-                "umur_tanaman": rec.umur_tanaman,
                 "tinggi_cm": float(rec.tinggi_cm) if rec.tinggi_cm is not None else None,
-                "jumlah_daun": rec.jumlah_daun,
                 "berat_gram": float(rec.berat_gram) if rec.berat_gram is not None else None,
                 "ph_air": float(rec.ph_air) if rec.ph_air is not None else None,
                 "ec": float(rec.ec) if rec.ec is not None else None,
             } if rec else None,
-        }
-        batches.append(brief)
-        if days_to_harvest is not None:
-            if 0 <= days_to_harvest <= 7:
-                upcoming.append(brief)
-            elif days_to_harvest < 0:
-                overdue.append(brief)
+        })
 
     return {
         "total_active_plants": len(plants),
         "by_status": by_status,
-        "by_varietas": by_varietas,
-        "upcoming_harvest_7_days": upcoming,
-        "overdue_harvest": overdue,
         "plants": batches,
         "stock_summary": stock_summary(db),
     }

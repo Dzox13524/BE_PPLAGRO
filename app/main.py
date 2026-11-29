@@ -3,7 +3,7 @@
 - `/docs`    : Custom Swagger UI with Botanical Precision CSS & role switcher bar
 - `/scalar`  : Scalar API Reference with matching dark botanical theme
 - `/redoc`   : Built-in ReDoc
-- `/health`  : Live telemetry endpoint (DB + AI Diagnosis CV mode)
+- `/health`  : Live telemetry endpoint (DB + AI Diagnosis & Nutrition modes)
 """
 import logging
 from contextlib import asynccontextmanager
@@ -20,6 +20,7 @@ from app.core.config import settings
 from app.core.database import init_db
 from app.modules.auth.router import router as auth_router
 from app.modules.diagnosis.cv_detector import lettuce_detector
+from app.modules.diagnosis.nutrient_detector import nutrition_detector
 from app.modules.diagnosis.router import router as diagnosis_router
 from app.modules.employees.router import router as employees_router
 from app.modules.plants.router import router as plants_router
@@ -41,12 +42,14 @@ async def lifespan(_: FastAPI):
     run_seeder()
     lettuce_detector.load(settings.ML_MODELS_DIR)
     logger.info("AI Diagnosis mode: %s", lettuce_detector.mode)
+    nutrition_detector.load(settings.ML_MODELS_DIR)
+    logger.info("AI Nutrition mode: %s", nutrition_detector.mode)
     yield
     logger.info("Shutting down %s", settings.APP_NAME)
 
 
 DESCRIPTION = f"""
-REST API **Sistem Diagnosis Kesehatan Selada Hidroponik** (mengikuti ERD `hidroponik_selada`).
+REST API **Sistem Diagnosis Kesehatan & Nutrisi Selada Hidroponik** (mengikuti ERD `hidroponik_selada`).
 
 ### Akun Demo (Tabel `users`)
 - **owner**    → `{settings.SEED_OWNER_USERNAME}` / `{settings.SEED_OWNER_PASSWORD}`
@@ -64,8 +67,8 @@ TAGS_METADATA = [
      "description": "Kelola `inventory_items` & `stock_movements` - **owner only**"},
     {"name": "D. Manajemen Tanaman & Grafik Pertumbuhan (KARYAWAN & OWNER)",
      "description": "CRUD `plants`, `growth_records`, dan JSON grafik pertumbuhan"},
-    {"name": "E. AI Diagnosis Kesehatan Selada (KARYAWAN)",
-     "description": "Diagnosis citra daun selada (YOLO + Temperature Scaling) -> `diagnosis_records`, `disease_infos`, `nutrition_conditions`"},
+    {"name": "E. AI Diagnosis Kesehatan & Nutrisi Selada (KARYAWAN)",
+     "description": "Diagnosis penyakit (EfficientNetV2-S + Temperature Scaling) & deteksi nutrisi (EfficientNet-B0 Multilabel) dari 1 foto daun -> `diagnosis_records`, `disease_infos`, `nutrition_conditions`"},
     {"name": "System", "description": "Health check & telemetry"},
 ]
 
@@ -135,6 +138,7 @@ def health():
         {
             "database": "ok",
             "ai_diagnosis": lettuce_detector.mode,
+            "ai_nutrition": nutrition_detector.mode,
         },
         "Healthy",
     )

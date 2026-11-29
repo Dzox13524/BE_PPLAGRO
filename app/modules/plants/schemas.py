@@ -76,12 +76,12 @@ class GrowthRecordOut(BaseModel):
 
     id: int
     plant_id: int
-    recorded_by: int | None = None
     recorded_by_nama: str | None = None
     tanggal_pengamatan: datetime
     umur_tanaman: int | None = None
 
     tinggi_cm: float | None = None
+    ideal_height_cm: float | None = None
     jumlah_daun: int | None = None
     berat_gram: float | None = None
 
@@ -90,12 +90,8 @@ class GrowthRecordOut(BaseModel):
     ec: float | None = None
     suhu_c: float | None = None
     kelembapan_persen: float | None = None
-    intensitas_cahaya: float | None = None
 
-    sumber_data: str | None = None
-    source_record_id: str | None = None
     catatan: str | None = None
-    created_at: datetime | None = None
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -104,11 +100,21 @@ class GrowthRecordOut(BaseModel):
         return round(self.ec * 700.0, 1) if self.ec is not None else None
 
 
+class PlantBriefOut(BaseModel):
+    """Mode ringkas `?brief=true` untuk dropdown pilihan tanaman di frontend."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    kode_tanaman: str
+    nama: str
+    status: PlantStatus
+
+
 class PlantOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
-    created_by: int
     created_by_nama: str | None = None
     kode_tanaman: str
     nama: str
@@ -117,8 +123,6 @@ class PlantOut(BaseModel):
     tanggal_panen: date | None = None
     status: PlantStatus
     keterangan: str | None = None
-    created_at: datetime | None = None
-    updated_at: datetime | None = None
     latest_growth_record: GrowthRecordOut | None = None
     growth_record_count: int = 0
 
@@ -158,11 +162,14 @@ class GrowthChartOut(BaseModel):
     varietas: str | None
     tanggal_tanam: date
     label_mode: str
-    labels: list[str] = Field(..., description="Label sumbu-X siap pakai (Chart.js / ApexCharts)")
+    labels: list[str] = Field(..., description="Label sumbu-X")
     dates: list[datetime]
     days_after_planting: list[int]
-    datasets: list[ChartDataset]
     series: dict[str, list[float | None]] = Field(
         ...,
-        description="Time-series: tinggi_cm, jumlah_daun, berat_gram, ec, ppm_level, ph_air (+ alias height_cm, leaf_count)",
+        description="Time-series: tinggi_cm, jumlah_daun, berat_gram, ec, ph_air, ideal_height_cm",
     )
+
+
+class GrowthChartFullOut(GrowthChartOut):
+    datasets: list[ChartDataset]

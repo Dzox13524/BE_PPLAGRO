@@ -1,4 +1,4 @@
-"""AI Diagnosis: Diagnosis Kesehatan Tanaman Selada (`diagnosis_records` + KB) - KARYAWAN (& OWNER)."""
+"""AI Diagnosis Penyakit & Nutrisi Selada (`diagnosis_records` + KB) - KARYAWAN (& OWNER)."""
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -9,26 +9,28 @@ from app.core.database import get_db
 from app.core.dependencies import require_karyawan
 from app.modules.diagnosis import service
 from app.modules.diagnosis.cv_detector import CLASS_LABELS, lettuce_detector
-from app.modules.diagnosis.schemas import DiagnosisListItem, DiagnosisOut
+from app.modules.diagnosis.nutrient_detector import NUTRITION_CLASSES, nutrition_detector
+from app.modules.diagnosis.schemas import DiagnosisListItem, DiagnosisOut, DiagnosisStatsOut
 from app.modules.employees.models import User
 from app.modules.knowledge_base.models import DiseaseInfo, NutritionCondition
 from app.modules.knowledge_base.schemas import DiseaseInfoOut, NutritionConditionOut
 
 router = APIRouter(
     prefix="/diagnosis",
-    tags=["E. AI Diagnosis Kesehatan Selada (KARYAWAN)"],
+    tags=["E. AI Diagnosis Kesehatan & Nutrisi Selada (KARYAWAN)"],
     dependencies=[Depends(require_karyawan)],
     responses=COMMON_ERROR_RESPONSES,
 )
 
 
 @router.post("/predict", response_model=APIResponse[DiagnosisOut], status_code=status.HTTP_201_CREATED,
-             summary="Upload foto selada & simpan diagnosis ke `diagnosis_records`")
+             summary="Upload foto selada -> diagnosis penyakit (EfficientNetV2-S) + deteksi nutrisi (EfficientNet-B0)")
 async def predict(
     file: UploadFile = File(..., description="Foto tanaman selada (.jpg / .jpeg / .png, maks 5 MB)"),
     plant_id: int | None = Form(None, description="ID tanaman pada `plants` (jika kosong otomatis tanaman terbaru)"),
     plant_part: PlantPart = Form(PlantPart.daun, description="Bagian tanaman: daun | akar | seluruh_tanaman"),
     sumber_data: str | None = Form("upload_aplikasi", description="Asal gambar / dataset"),
+    threshold: float | None = Form(None, ge=0.1, le=0.95, description="Ambang probabilitas deteksi nutrisi (default 0.5)"),
     keterangan: str | None = Form(None, description="Catatan tambahan (opsional)"),
     notes: str | None = Form(None, description="Alias untuk `keterangan`"),
     db: Session = Depends(get_db),
@@ -39,13 +41,26 @@ async def predict(
         plant_id=plant_id,
         plant_part=plant_part,
         sumber_data=sumber_data,
+        threshold=threshold,
         keterangan_tambahan=keterangan or notes,
     )
+    service.enrich_diagnosis_context(db, [record])
     return success_response(
         DiagnosisOut.model_validate(record),
-        "Diagnosis berhasil dilakukan",
-        {"model_mode": lettuce_detector.mode, "classes": CLASS_LABELS},
+        "Diagnosis penyakit & deteksi nutrisi berhasil dilakukan",
+        {
+            "model_mode": lettuce_detector.mode,
+            "classes": lettuce_detector._classes or CLASS_LABELS,
+            "nutrition_model_mode": nutrition_detector.mode,
+            "nutrition_classes": nutrition_detector.classes or NUTRITION_CLASSES,
+        },
     )
+
+
+@router.get("/stats", response_model=APIResponse[DiagnosisStatsOut],
+            summary="Statistik ringkas kesehatan tanaman (tanpa payload riwayat)")
+def stats(db: Session = Depends(get_db)):
+    return success_response(DiagnosisStatsOut(**service.diagnosis_stats_summary(db)), "Statistik diagnosis berhasil diambil")
 
 
 @router.get("/history", response_model=APIResponse[list[DiagnosisListItem]],
@@ -64,6 +79,7 @@ def history(
         db, page=page, per_page=per_page, plant_id=plant_id,
         kelas_diagnosis=kelas_diagnosis, mine_only=mine_only, user=user,
     )
+    service.enrich_diagnosis_context(db, items)
     return success_response(
         [DiagnosisListItem.model_validate(d) for d in items],
         "Riwayat diagnosis berhasil diambil",
@@ -87,7 +103,9 @@ def list_nutrition_conditions(db: Session = Depends(get_db)):
 
 @router.get("/{diagnosis_id}", response_model=APIResponse[DiagnosisOut], summary="Detail hasil diagnosis")
 def detail(diagnosis_id: int, db: Session = Depends(get_db)):
-    return success_response(DiagnosisOut.model_validate(service.get_diagnosis(db, diagnosis_id)), "Detail diagnosis")
+    record = service.get_diagnosis(db, diagnosis_id)
+    service.enrich_diagnosis_context(db, [record])
+    return success_response(DiagnosisOut.model_validate(record), "Detail diagnosis")
 
 
 @router.delete("/{diagnosis_id}", response_model=APIResponse[None], summary="Hapus hasil diagnosis")

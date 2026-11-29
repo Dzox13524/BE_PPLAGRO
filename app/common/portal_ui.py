@@ -311,6 +311,11 @@ PORTAL_TEMPLATE = r"""<!DOCTYPE html>
                     <span class="text-zinc-500">AI</span>
                     <span id="val-ai" class="font-semibold text-zinc-700 dark:text-zinc-300">MODEL_READY</span>
                 </button>
+                <button type="button" onclick="selectEndpoint('POST /api/v1/diagnosis/predict')" title="Lompat ke AI Diagnosis Penyakit & Nutrisi Selada" class="flex items-center gap-1.5 px-2.5 py-1 rounded border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 text-xs font-mono cursor-pointer hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors">
+                    <span id="dot-nut" class="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0"></span>
+                    <span class="text-zinc-500">NUT</span>
+                    <span id="val-nut" class="font-semibold text-zinc-700 dark:text-zinc-300">MODEL_READY</span>
+                </button>
                 <span id="val-ms" class="text-[11px] font-mono text-zinc-400 px-1">18 ms</span>
             </div>
 
@@ -897,7 +902,7 @@ PORTAL_TEMPLATE = r"""<!DOCTYPE html>
                 },
                 "/api/v1/diagnosis/predict": {
                     "post": {
-                        "tags": ["E. AI Diagnosis Kesehatan Selada (KARYAWAN)"],
+                        "tags": ["E. AI Diagnosis Kesehatan & Nutrisi Selada (KARYAWAN)"],
                         "summary": "Upload foto selada & simpan diagnosis ke `diagnosis_records`",
                         "description": "Menerima unggahan citra daun selada (`multipart/form-data`) dan mengklasifikasikan penyakit (`Bacterial`, `Downy_mildew`, `Lettuce Mosaic Virus`, `Powdery_mildew`, `Septoria_Blight`) menggunakan model **YOLO + Temperature Scaling**.",
                         "operationId": "predict_api_v1_diagnosis_predict_post",
@@ -910,7 +915,7 @@ PORTAL_TEMPLATE = r"""<!DOCTYPE html>
                 },
                 "/api/v1/diagnosis/history": {
                     "get": {
-                        "tags": ["E. AI Diagnosis Kesehatan Selada (KARYAWAN)"],
+                        "tags": ["E. AI Diagnosis Kesehatan & Nutrisi Selada (KARYAWAN)"],
                         "summary": "Riwayat diagnosis (`diagnosis_records`)",
                         "operationId": "history_api_v1_diagnosis_history_get",
                         "security": [{ "JWT Bearer": [] }],
@@ -928,7 +933,7 @@ PORTAL_TEMPLATE = r"""<!DOCTYPE html>
                 },
                 "/api/v1/diagnosis/diseases": {
                     "get": {
-                        "tags": ["E. AI Diagnosis Kesehatan Selada (KARYAWAN)"],
+                        "tags": ["E. AI Diagnosis Kesehatan & Nutrisi Selada (KARYAWAN)"],
                         "summary": "Basis pengetahuan penyakit (`disease_infos`)",
                         "operationId": "list_diseases_api_v1_diagnosis_diseases_get",
                         "security": [{ "JWT Bearer": [] }],
@@ -939,7 +944,7 @@ PORTAL_TEMPLATE = r"""<!DOCTYPE html>
                 },
                 "/api/v1/diagnosis/nutrition-conditions": {
                     "get": {
-                        "tags": ["E. AI Diagnosis Kesehatan Selada (KARYAWAN)"],
+                        "tags": ["E. AI Diagnosis Kesehatan & Nutrisi Selada (KARYAWAN)"],
                         "summary": "Basis pengetahuan kondisi nutrisi (`nutrition_conditions`)",
                         "operationId": "list_nutrition_conditions_api_v1_diagnosis_nutrition_conditions_get",
                         "security": [{ "JWT Bearer": [] }],
@@ -950,7 +955,7 @@ PORTAL_TEMPLATE = r"""<!DOCTYPE html>
                 },
                 "/api/v1/diagnosis/{diagnosis_id}": {
                     "get": {
-                        "tags": ["E. AI Diagnosis Kesehatan Selada (KARYAWAN)"],
+                        "tags": ["E. AI Diagnosis Kesehatan & Nutrisi Selada (KARYAWAN)"],
                         "summary": "Detail hasil diagnosis",
                         "operationId": "detail_api_v1_diagnosis__diagnosis_id__get",
                         "security": [{ "JWT Bearer": [] }],
@@ -960,7 +965,7 @@ PORTAL_TEMPLATE = r"""<!DOCTYPE html>
                         }
                     },
                     "delete": {
-                        "tags": ["E. AI Diagnosis Kesehatan Selada (KARYAWAN)"],
+                        "tags": ["E. AI Diagnosis Kesehatan & Nutrisi Selada (KARYAWAN)"],
                         "summary": "Hapus hasil diagnosis",
                         "operationId": "delete_api_v1_diagnosis__diagnosis_id__delete",
                         "security": [{ "JWT Bearer": [] }],
@@ -1097,6 +1102,7 @@ PORTAL_TEMPLATE = r"""<!DOCTYPE html>
                             "plant_id": { "type": "integer", "default": 1, "description": "ID tanaman pada `plants` (kosongkan untuk tanaman terbaru)" },
                             "plant_part": { "type": "string", "default": "daun", "description": "Bagian tanaman: `daun` | `akar` | `seluruh_tanaman`" },
                             "sumber_data": { "type": "string", "default": "upload_aplikasi", "description": "Asal gambar / dataset" },
+                            "threshold": { "type": "number", "default": 0.5, "description": "Ambang probabilitas deteksi nutrisi multilabel (0.1 - 0.95)" },
                             "keterangan": { "type": "string", "default": "Pengamatan bercak tepi daun", "description": "Catatan tambahan (opsional)" }
                         }
                     }
@@ -1122,7 +1128,7 @@ PORTAL_TEMPLATE = r"""<!DOCTYPE html>
             { match: 'B. Manajemen Kar',  name: 'B · Employees (OWNER)' },
             { match: 'C. Manajemen Stok', name: 'C · Stocks & Inventory (OWNER)' },
             { match: 'D. Manajemen Tan',  name: 'D · Plants & Growth Chart' },
-            { match: 'E. AI Diagnosis',   name: 'E · AI Diagnosis (YOLO)' },
+            { match: 'E. AI Diagnosis',   name: 'E · AI Diagnosis & Nutrisi' },
             { match: 'System',            name: 'System & Telemetry' }
         ];
 
@@ -1728,7 +1734,7 @@ PORTAL_TEMPLATE = r"""<!DOCTYPE html>
             const m = ep.method;
 
             if (p === '/health') {
-                return { status: "success", message: "System healthy", data: { database: "ok", ai_diagnosis: "AI_MODEL:yolo", environment: CFG.env } };
+                return { status: "success", message: "System healthy", data: { database: "ok", ai_diagnosis: "AI_MODEL:yolo", ai_nutrition: "AI_MODEL:efficientnet_b0", environment: CFG.env } };
             }
             if (p === '/api/v1/auth/login') {
                 const uname = liveParamValues.body?.username || 'owner';
@@ -2100,14 +2106,18 @@ PORTAL_TEMPLATE = r"""<!DOCTYPE html>
                 const d = (await r.json())?.data || {};
                 document.getElementById('val-db').textContent = (d.database || 'OK').toUpperCase();
                 document.getElementById('val-ai').textContent = d.ai_diagnosis || 'MODEL_READY';
+                const nutEl = document.getElementById('val-nut');
+                if (nutEl) nutEl.textContent = d.ai_nutrition || 'MODEL_READY';
                 document.getElementById('val-ms').textContent = ms + ' ms';
                 showToast(`Health Check OK (${ms} ms)`);
             } catch (_) {
                 const ms = Math.floor(Math.random() * 14) + 11;
                 document.getElementById('val-db').textContent = 'OK';
                 document.getElementById('val-ai').textContent = 'MODEL_READY';
+                const nutEl = document.getElementById('val-nut');
+                if (nutEl) nutEl.textContent = 'MODEL_READY';
                 document.getElementById('val-ms').textContent = ms + ' ms';
-                showToast(`Telemetry OK · DB & AI Diagnosis Ready (${ms} ms)`);
+                showToast(`Telemetry OK · DB & AI Models Ready (${ms} ms)`);
             }
         }
 

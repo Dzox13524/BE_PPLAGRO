@@ -10,7 +10,7 @@ Struktur tabel & relasi **100% mengikuti ERD `hidroponik_selada`** (`konteks_erd
 | `users` | `user_role` (`owner`, `karyawan`) | `app/modules/employees/models.py` |
 | `plants` | `plant_status` (`pembibitan`, `pertumbuhan`, `siap_panen`, `dipanen`, `mati`) | `app/modules/plants/models.py` |
 | `growth_records` | — | `app/modules/plants/models.py` |
-| `diagnosis_records` | `plant_part` (`daun`, `akar`, `seluruh_tanaman`), `model` | `app/modules/diagnosis/models.py` |
+| `diagnosis_records` | `plant_part` (`daun`, `akar`, `seluruh_tanaman`), `model`, `nutrition_model` | `app/modules/diagnosis/models.py` |
 | `disease_infos` | — | `app/modules/knowledge_base/models.py` |
 | `nutrition_conditions` | — | `app/modules/knowledge_base/models.py` |
 | `inventory_items` | `inventory_type` (`bibit`, `nutrisi`, `lainnya`) | `app/modules/stocks/models.py` |

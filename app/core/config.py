@@ -43,8 +43,10 @@ class Settings(BaseSettings):
     UPLOAD_DIR: Path = BASE_DIR / "uploads"
     ML_MODELS_DIR: Path = BASE_DIR / "ml_models"
     MAX_UPLOAD_SIZE_MB: int = 5
-    DIAGNOSIS_MODEL_FILE: str = "best_lettuce_yolo26_v2.pt"
+    DIAGNOSIS_MODEL_FILE: str = "best_efficientnet_v2_s_disease_lettuce_7cls.pth"
     DIAGNOSIS_TEMPERATURE_FILE: str = "temperature.txt"
+    NUTRITION_MODEL_FILE: str = "best_efficientnet_b0_lettuce_kvk9v.pth"
+    NUTRITION_THRESHOLD: float = 0.5
 
     # ----- Seeder (sesuai kolom ERD `users`: nama, username, password, role) -----
     SEED_OWNER_NAMA: str = "Pemilik Mitra"

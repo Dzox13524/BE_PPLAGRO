@@ -1,4 +1,4 @@
-"""Model `diagnosis_records` (Hasil Diagnosis Kesehatan Tanaman) - sesuai ERD `hidroponik_selada`."""
+"""Model `diagnosis_records` (Hasil Diagnosis Penyakit & Nutrisi Tanaman) - sesuai ERD `hidroponik_selada`."""
 from datetime import datetime
 from decimal import Decimal
 
@@ -26,9 +26,15 @@ class DiagnosisRecord(CreatedAtMixin, Base):
         db_enum(PlantPart, "plant_part"), default=PlantPart.daun, server_default="daun", nullable=True
     )
 
-    # Label keluaran model
+    # Label keluaran model AI Penyakit (YOLO)
     kelas_diagnosis: Mapped[str] = mapped_column(String(100), nullable=False)
     confidence: Mapped[Decimal | None] = mapped_column(Numeric(6, 5), nullable=True)
+
+    # Label keluaran model AI Nutrisi (EfficientNet-B0 Multilabel)
+    kelas_nutrisi: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    status_nutrisi: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    nutrition_confidence: Mapped[Decimal | None] = mapped_column(Numeric(6, 5), nullable=True)
+    nutrition_predictions_json: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     # Referensi informasi diagnosis
     disease_info_id: Mapped[int | None] = mapped_column(
@@ -40,6 +46,8 @@ class DiagnosisRecord(CreatedAtMixin, Base):
 
     model: Mapped[str] = mapped_column(String(50), default="SVM", server_default="SVM", nullable=False)
     versi_model: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    nutrition_model: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    nutrition_versi_model: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
     # Pelacakan asal gambar atau dataset
     sumber_data: Mapped[str | None] = mapped_column(String(150), nullable=True)

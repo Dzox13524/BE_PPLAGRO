@@ -15,8 +15,6 @@ class UserOut(BaseModel):
     nama: str
     username: str
     role: UserRole
-    created_at: datetime | None = None
-    updated_at: datetime | None = None
 
 
 class EmployeeCreate(BaseModel):

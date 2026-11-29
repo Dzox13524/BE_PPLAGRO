@@ -11,9 +11,11 @@ from app.core.dependencies import require_karyawan
 from app.modules.employees.models import User
 from app.modules.plants import service
 from app.modules.plants.schemas import (
+    GrowthChartFullOut,
     GrowthChartOut,
     GrowthRecordCreate,
     GrowthRecordOut,
+    PlantBriefOut,
     PlantCreate,
     PlantDetailOut,
     PlantOut,
@@ -28,19 +30,18 @@ router = APIRouter(
 )
 
 
-@router.get("", response_model=APIResponse[list[PlantOut]], summary="Lihat semua data tanaman selada")
+@router.get("", response_model=APIResponse[list[PlantOut] | list[PlantBriefOut]], summary="Lihat semua data tanaman selada")
 def list_plants(
     page: int = Query(1, ge=1),
     per_page: int = Query(10, ge=1, le=100),
     status_filter: PlantStatus | None = Query(None, alias="status"),
     search: str | None = Query(None, description="Cari kode_tanaman / nama / varietas / keterangan"),
+    brief: bool = Query(False, description="Mode ringkas hanya {id, kode_tanaman, nama, status} untuk dropdown"),
     db: Session = Depends(get_db),
 ):
     items, total = service.list_plants(db, page=page, per_page=per_page, status=status_filter, search=search)
-    return success_response(
-        [PlantOut.model_validate(p) for p in items], "Daftar tanaman berhasil diambil",
-        pagination_meta(page, per_page, total),
-    )
+    data = [PlantBriefOut.model_validate(p) for p in items] if brief else [PlantOut.model_validate(p) for p in items]
+    return success_response(data, "Daftar tanaman berhasil diambil", pagination_meta(page, per_page, total))
 
 
 @router.post("", response_model=APIResponse[PlantOut], status_code=status.HTTP_201_CREATED,
@@ -108,13 +109,15 @@ def delete_growth_record(plant_id: int, record_id: int, db: Session = Depends(ge
     return success_response(None, "Catatan pertumbuhan berhasil dihapus")
 
 
-@router.get("/{plant_id}/growth-chart", response_model=APIResponse[GrowthChartOut],
-            summary="Data time-series untuk Growth Chart (Chart.js / ApexCharts)")
+@router.get("/{plant_id}/growth-chart", response_model=APIResponse[GrowthChartFullOut | GrowthChartOut],
+            summary="Data time-series untuk Growth Chart")
 def growth_chart(
     plant_id: int,
     label_mode: Literal["day", "date"] = Query("day", description="day = 'HST n', date = tanggal"),
     include_reference: bool = Query(True, description="Sertakan kurva tinggi ideal sebagai pembanding"),
+    include_datasets: bool = Query(False, description="Sertakan datasets[] siap pakai Chart.js"),
     db: Session = Depends(get_db),
 ):
-    chart = service.build_growth_chart(db, plant_id, label_mode, include_reference)
-    return success_response(GrowthChartOut(**chart), "Data grafik pertumbuhan")
+    chart = service.build_growth_chart(db, plant_id, label_mode, include_reference, include_datasets)
+    model_cls = GrowthChartFullOut if include_datasets else GrowthChartOut
+    return success_response(model_cls(**chart), "Data grafik pertumbuhan")

@@ -3,7 +3,7 @@ from collections.abc import Generator
 from datetime import datetime
 from enum import Enum as PyEnum
 
-from sqlalchemy import DateTime, Enum as SAEnum, create_engine, event, func
+from sqlalchemy import DateTime, Enum as SAEnum, create_engine, event, func, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker, Session
 
 from app.common.time import utcnow
@@ -67,7 +67,30 @@ def import_all_models() -> None:
     from app.modules.stocks import models as _stocks  # noqa: F401
 
 
+def _sync_diagnosis_nutrition_columns() -> None:
+    """Pastikan kolom deteksi nutrisi ada pada `diagnosis_records` dan hapus tabel `nutrition_records` lama bila ada."""
+    insp = inspect(engine)
+    tables = set(insp.get_table_names())
+    with engine.begin() as conn:
+        if "nutrition_records" in tables:
+            conn.execute(text("DROP TABLE IF EXISTS nutrition_records"))
+        if "diagnosis_records" in tables:
+            existing = {c["name"] for c in insp.get_columns("diagnosis_records")}
+            needed = [
+                ("kelas_nutrisi", "VARCHAR(150)"),
+                ("status_nutrisi", "VARCHAR(50)"),
+                ("nutrition_confidence", "NUMERIC(6, 5)"),
+                ("nutrition_predictions_json", "TEXT"),
+                ("nutrition_model", "VARCHAR(50)"),
+                ("nutrition_versi_model", "VARCHAR(100)"),
+            ]
+            for col_name, col_type in needed:
+                if col_name not in existing:
+                    conn.execute(text(f"ALTER TABLE diagnosis_records ADD COLUMN {col_name} {col_type}"))
+
+
 def init_db() -> None:
     """Buat seluruh tabel (auto-init). Untuk production disarankan memakai Alembic migration."""
     import_all_models()
     Base.metadata.create_all(bind=engine)
+    _sync_diagnosis_nutrition_columns()
