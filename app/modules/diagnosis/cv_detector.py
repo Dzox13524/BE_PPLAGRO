@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from PIL import Image, ImageOps
+from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 
 from app.core.config import BASE_DIR, settings
 
@@ -255,6 +255,7 @@ class DiagnosisResult:
     treatment_recommendations: list[str] = field(default_factory=list)
     top_predictions: list[dict[str, Any]] = field(default_factory=list)
     image_analysis: dict[str, Any] = field(default_factory=dict)
+    warning_note: str | None = None
     model_source: str = "FALLBACK_HEURISTIC"
     model_version: str = "hsv-color-heuristic-v1"
 
@@ -288,6 +289,7 @@ class LettuceDiagnosisDetector:
         self._model: Any = None
         self._backend: str | None = None  # "efficientnet_v2_s" | "yolo" | "torch" | "keras" | "onnx"
         self._temperature: float = 1.0
+        self._low_conf_threshold: float = 0.55
         self._img_size: int = IMG_SIZE
         self._mean: np.ndarray = IMAGENET_MEAN
         self._std: np.ndarray = IMAGENET_STD
@@ -386,6 +388,9 @@ class LettuceDiagnosisDetector:
                     dropout = float(ckpt.get("dropout") or 0.35)
                     temp_raw = ckpt.get("temperature") or meta.get("temperature")
                     self._temperature = float(temp_raw) if temp_raw and float(temp_raw) > 0 else 1.0
+                    low_conf_raw = ckpt.get("low_conf_threshold") or meta.get("low_conf_threshold")
+                    if low_conf_raw and 0.1 < float(low_conf_raw) < 0.95:
+                        self._low_conf_threshold = float(low_conf_raw)
 
                     mean_cfg = meta.get("mean")
                     std_cfg = meta.get("std")
@@ -528,7 +533,7 @@ class LettuceDiagnosisDetector:
                     version = self.model_version
                     classes = self._classes
                 else:
-                    probs = self._predict_with_cnn(image)
+                    probs = self._predict_with_cnn_multicrop(image)
                     source = f"AI_MODEL:{self._backend}"
                     version = self.model_version
             except Exception:
@@ -559,26 +564,12 @@ class LettuceDiagnosisDetector:
         return raw_probs
 
     # ---------------------------------------------------- CNN model inference
-    def _predict_with_cnn(self, image: Image.Image) -> np.ndarray:
+    def _preprocess_cnn_image(self, image: Image.Image) -> np.ndarray:
         img_size = self._img_size or IMG_SIZE
         arr = np.asarray(image.resize((img_size, img_size), Image.Resampling.BILINEAR), dtype=np.float32) / 255.0
-        arr = (arr - self._mean) / self._std
+        return (arr - self._mean) / self._std
 
-        if self._backend in ("torch", "efficientnet_v2_s", "efficientnet_v2_m", "efficientnet_b0"):
-            import torch  # noqa: WPS433
-
-            tensor = torch.from_numpy(arr.transpose(2, 0, 1)).unsqueeze(0)
-            with torch.no_grad():
-                output = self._model(tensor)
-            logits = output.detach().cpu().numpy()[0]
-        elif self._backend == "keras":
-            logits = np.asarray(self._model.predict(arr[np.newaxis, ...], verbose=0))[0]
-        elif self._backend == "onnx":
-            input_name = self._model.get_inputs()[0].name
-            logits = self._model.run(None, {input_name: arr.transpose(2, 0, 1)[np.newaxis].astype(np.float32)})[0][0]
-        else:
-            raise RuntimeError("Backend model tidak dikenal")
-
+    def _logits_to_probs(self, logits: np.ndarray) -> np.ndarray:
         logits = np.asarray(logits, dtype=np.float64).ravel()
         already_prob = np.all(logits >= 0) and abs(float(logits.sum()) - 1.0) < 1e-3
         if already_prob:
@@ -588,6 +579,109 @@ class LettuceDiagnosisDetector:
         if self._temperature > 0 and abs(self._temperature - 1.0) > 1e-4:
             logits = logits / self._temperature
         return _softmax(logits)
+
+    def _predict_cnn_batch(self, images: list[Image.Image]) -> list[np.ndarray]:
+        arrs = np.stack([self._preprocess_cnn_image(im) for im in images], axis=0)
+        if self._backend in ("torch", "efficientnet_v2_s", "efficientnet_v2_m", "efficientnet_b0"):
+            import torch  # noqa: WPS433
+
+            tensor = torch.from_numpy(arrs.transpose(0, 3, 1, 2))
+            with torch.no_grad():
+                output = self._model(tensor)
+            raw_batch = output.detach().cpu().numpy()
+        elif self._backend == "keras":
+            raw_batch = np.asarray(self._model.predict(arrs, verbose=0))
+        elif self._backend == "onnx":
+            input_name = self._model.get_inputs()[0].name
+            raw_batch = np.asarray(self._model.run(None, {input_name: arrs.transpose(0, 3, 1, 2).astype(np.float32)})[0])
+        else:
+            raise RuntimeError("Backend model tidak dikenal")
+        return [self._logits_to_probs(row) for row in raw_batch]
+
+    def _predict_with_cnn(self, image: Image.Image) -> np.ndarray:
+        return self._predict_cnn_batch([image])[0]
+
+    @staticmethod
+    def _segment_symptom_crops(image: Image.Image) -> tuple[list[Image.Image], float]:
+        """Segmentasi otomatis area gejala di dalam daun dengan filter silau pipa PVC putih."""
+        w, h = image.size
+        small = image.resize((256, 256), Image.Resampling.BILINEAR)
+        hsv = np.asarray(small.convert("HSV"), dtype=np.float32)
+        hue = hsv[..., 0] * (360.0 / 255.0)
+        sat = hsv[..., 1] / 255.0
+        val = hsv[..., 2] / 255.0
+
+        green = (hue >= 65) & (hue <= 170) & (sat >= 0.20) & (val >= 0.15)
+        yellow = (hue >= 38) & (hue < 65) & (sat >= 0.25) & (val >= 0.30)
+        brown = (hue >= 5) & (hue < 38) & (sat >= 0.20) & (val >= 0.08) & (val < 0.78)
+        plant_core = (green | yellow | brown).astype(np.uint8) * 255
+
+        # Closing ketat (9px) agar celah daun yang memperlihatkan pipa PVC putih tidak ikut terjembatani
+        mask_img = Image.fromarray(plant_core).filter(ImageFilter.MaxFilter(9)).filter(ImageFilter.MinFilter(9))
+        inner_leaf = np.asarray(mask_img.filter(ImageFilter.MinFilter(7))) > 128
+
+        # Abaikan highlight silau keras (val > 0.86) agar fokus tertuju pada serbuk/bercak di daun
+        powdery = inner_leaf & (sat < 0.28) & (val >= 0.42) & (val <= 0.86)
+        symptom = (
+            powdery.astype(np.float32) * 1.3
+            + (inner_leaf & brown).astype(np.float32) * 1.5
+            + (inner_leaf & yellow).astype(np.float32) * 1.0
+        )
+        csum = np.pad(symptom, ((1, 0), (1, 0))).cumsum(axis=0).cumsum(axis=1)
+
+        crops: list[Image.Image] = []
+        primary_score = 0.0
+        for idx, win in enumerate((96, 128)):
+            box_scores = csum[win:, win:] - csum[:-win, win:] - csum[win:, :-win] + csum[:-win, :-win]
+            max_score = float(box_scores.max())
+            if idx == 0:
+                primary_score = max_score
+            if max_score >= 80.0:
+                by, bx = np.unravel_index(np.argmax(box_scores), box_scores.shape)
+                crops.append(
+                    image.crop((
+                        int((bx / 256.0) * w),
+                        int((by / 256.0) * h),
+                        int(((bx + win) / 256.0) * w),
+                        int(((by + win) / 256.0) * h),
+                    ))
+                )
+        return crops, primary_score
+
+    def _predict_with_cnn_multicrop(self, image: Image.Image) -> np.ndarray:
+        """Test-Time Augmentation (flip + kontras/kecerahan) + multi-crop segmentasi area gejala bebas silau."""
+        w, h = image.size
+        if w < 64 or h < 64:
+            return self._predict_with_cnn(image)
+
+        center = image.crop((int(w * 0.18), int(h * 0.18), int(w * 0.82), int(h * 0.82)))
+        views: list[Image.Image] = [image, ImageOps.mirror(image), center]
+        weights: list[float] = [0.22, 0.12, 0.16]
+
+        symptom_crops, hotspot_score = self._segment_symptom_crops(image)
+        if symptom_crops:
+            c0 = symptom_crops[0]
+            c0_enh = ImageEnhance.Contrast(ImageEnhance.Brightness(c0).enhance(0.92)).enhance(1.15)
+            views.extend([c0, ImageOps.mirror(c0), c0_enh])
+            weights.extend([0.20, 0.12, 0.10] if hotspot_score >= 600.0 else [0.10, 0.06, 0.06])
+            if len(symptom_crops) > 1:
+                views.append(symptom_crops[1])
+                weights.append(0.08)
+        else:
+            views.extend([
+                image.crop((0, 0, int(w * 0.65), int(h * 0.65))),
+                image.crop((int(w * 0.35), 0, w, int(h * 0.65))),
+                image.crop((0, int(h * 0.35), int(w * 0.65), h)),
+                image.crop((int(w * 0.35), int(h * 0.35), w, h)),
+            ])
+            weights.extend([0.125, 0.125, 0.125, 0.125])
+
+        weight_arr = np.array(weights, dtype=np.float64)
+        weight_arr /= weight_arr.sum()
+        prob_rows = np.stack(self._predict_cnn_batch(views), axis=0)
+        blended = (prob_rows * weight_arr[:, None]).sum(axis=0)
+        total = float(blended.sum())
+        return (blended / total) if total > 0 else prob_rows[0]
 
     # ------------------------------------------------ fallback: color features
     @staticmethod
@@ -741,8 +835,44 @@ class LettuceDiagnosisDetector:
         if f["plant_coverage"] < 0.08:
             summary_parts.insert(1, "Catatan: objek tanaman pada gambar kurang terlihat jelas; "
                                     "ambil ulang foto daun dari jarak dekat dengan pencahayaan cukup.")
-        if confidence < 0.45 and label != "Healthy":
-            summary_parts.append("Keyakinan model relatif rendah - disarankan verifikasi visual langsung oleh staf kebun.")
+
+        low_conf = self._low_conf_threshold or 0.55
+        runner_up = ranking[1] if len(ranking) > 1 else None
+        non_healthy_top = next((r for r in ranking if r["label"] != "Healthy"), None)
+        warning_note: str | None = None
+
+        if confidence < low_conf:
+            cand_info = (
+                f" Kandidat terdekat lainnya: {runner_up['display']} ({runner_up['confidence']:.1%})."
+                if runner_up and runner_up["confidence"] >= 0.10
+                else ""
+            )
+            warning_note = (
+                f"Keyakinan AI rendah ({confidence:.1%} < {low_conf:.0%}).{cand_info} "
+                "Disarankan foto lebih dekat pada daun bergejala dan lakukan verifikasi visual."
+            )
+        elif label == "Healthy":
+            has_spot_signal = (
+                (non_healthy_top is not None and non_healthy_top["confidence"] >= 0.15)
+                or confidence < 0.72
+                or f["brown_ratio"] >= 0.03
+                or f["brown_center_ratio"] >= 0.03
+                or f["yellow_ratio"] >= 0.12
+            )
+            if has_spot_signal:
+                cand_info = (
+                    f" Kandidat lain yang terdeteksi: {non_healthy_top['display']} ({non_healthy_top['confidence']:.1%})."
+                    if non_healthy_top and non_healthy_top["confidence"] >= 0.08
+                    else ""
+                )
+                warning_note = (
+                    f"Daun terprediksi Sehat ({confidence:.1%}), namun terdapat variasi warna/bercak lokal.{cand_info} "
+                    "Bila ada bercak kecil atau gejala di luar 7 kelas model (mis. mata kodok), "
+                    "silakan foto/crop lebih dekat ke area bercak dan periksa fisik daun."
+                )
+
+        if warning_note:
+            summary_parts.append(warning_note)
 
         return DiagnosisResult(
             diagnosis_label=label,
@@ -755,6 +885,7 @@ class LettuceDiagnosisDetector:
             treatment_recommendations=treatments,
             top_predictions=ranking,
             image_analysis={k: round(v, 4) for k, v in f.items()},
+            warning_note=warning_note,
             model_source=source,
             model_version=version,
         )

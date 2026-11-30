@@ -206,6 +206,7 @@ def build_stock_recommendations(record: DiagnosisRecord, inventory_items: list[I
             is_low = qty <= min_qty
             if qty > 0:
                 results.append({
+                    "inventory_item_id": matched.id,
                     "product_name": spec.product_name,
                     "inventory_name": matched.nama_barang,
                     "available": True,
@@ -219,6 +220,7 @@ def build_stock_recommendations(record: DiagnosisRecord, inventory_items: list[I
                 })
             else:
                 results.append({
+                    "inventory_item_id": matched.id,
                     "product_name": spec.product_name,
                     "inventory_name": matched.nama_barang,
                     "available": False,
@@ -232,6 +234,7 @@ def build_stock_recommendations(record: DiagnosisRecord, inventory_items: list[I
                 })
         else:
             results.append({
+                "inventory_item_id": None,
                 "product_name": spec.product_name,
                 "inventory_name": None,
                 "available": False,

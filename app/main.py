@@ -1,20 +1,18 @@
 """FastAPI entrypoint:
-- `/`        : Custom "Botanical Precision" Developer Portal (3-column Mintlify/Stripe layout, live telemetry, 1-click RBAC switcher)
-- `/docs`    : Custom Swagger UI with Botanical Precision CSS & role switcher bar
-- `/scalar`  : Scalar API Reference with matching dark botanical theme
-- `/redoc`   : Built-in ReDoc
-- `/health`  : Live telemetry endpoint (DB + AI Diagnosis & Nutrition modes)
+- `/`       : Redirect browser ke `/docs`, atau JSON info untuk API client
+- `/docs`   : Standard FastAPI Swagger UI
+- `/redoc`  : Built-in ReDoc
+- `/health` : Health check server
 """
 import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.common.exceptions import register_exception_handlers
-from app.common.portal_ui import render_portal_html, render_scalar_html, render_swagger_html
 from app.common.responses import success_response
 from app.core.config import settings
 from app.core.database import init_db
@@ -48,28 +46,19 @@ async def lifespan(_: FastAPI):
     logger.info("Shutting down %s", settings.APP_NAME)
 
 
-DESCRIPTION = f"""
-REST API **Sistem Diagnosis Kesehatan & Nutrisi Selada Hidroponik** (mengikuti ERD `hidroponik_selada`).
-
-### Akun Demo (Tabel `users`)
-- **owner**    → `{settings.SEED_OWNER_USERNAME}` / `{settings.SEED_OWNER_PASSWORD}`
-- **karyawan** → `{settings.SEED_KARYAWAN_USERNAME}` / `{settings.SEED_KARYAWAN_PASSWORD}`
-
-### Tabel Database (ERD `hidroponik_selada`)
-`users`, `plants`, `growth_records`, `diagnosis_records`,
-`disease_infos`, `nutrition_conditions`, `inventory_items`, `stock_movements`.
-"""
+DESCRIPTION = (
+    "REST API Manajemen & Diagnosis Kesehatan Selada Hidroponik.\n\n"
+    f"Akun demo: `{settings.SEED_OWNER_USERNAME}` / `{settings.SEED_OWNER_PASSWORD}` (owner) "
+    f"| `{settings.SEED_KARYAWAN_USERNAME}` / `{settings.SEED_KARYAWAN_PASSWORD}` (karyawan)"
+)
 
 TAGS_METADATA = [
-    {"name": "A. Authentication", "description": "Login, logout, profil (`owner` & `karyawan`)"},
-    {"name": "B. Manajemen Karyawan (OWNER)", "description": "Kelola tabel `users` - **owner only**"},
-    {"name": "C. Manajemen Stok Bibit & Nutrisi (OWNER)",
-     "description": "Kelola `inventory_items` & `stock_movements` - **owner only**"},
-    {"name": "D. Manajemen Tanaman & Grafik Pertumbuhan (KARYAWAN & OWNER)",
-     "description": "CRUD `plants`, `growth_records`, dan JSON grafik pertumbuhan"},
-    {"name": "E. AI Diagnosis Kesehatan & Nutrisi Selada (KARYAWAN)",
-     "description": "Diagnosis penyakit (EfficientNetV2-S + Temperature Scaling) & deteksi nutrisi (EfficientNet-B0 Multilabel) dari 1 foto daun -> `diagnosis_records`, `disease_infos`, `nutrition_conditions`"},
-    {"name": "System", "description": "Health check & telemetry"},
+    {"name": "Auth", "description": "Autentikasi & profil pengguna"},
+    {"name": "Employees", "description": "Manajemen akun karyawan (Owner)"},
+    {"name": "Stocks", "description": "Manajemen stok bibit & nutrisi"},
+    {"name": "Plants", "description": "Data tanaman & catatan pertumbuhan"},
+    {"name": "Diagnosis", "description": "Diagnosis penyakit & nutrisi tanaman (AI)"},
+    {"name": "System", "description": "Health check server"},
 ]
 
 app = FastAPI(
@@ -78,8 +67,15 @@ app = FastAPI(
     description=DESCRIPTION,
     openapi_tags=TAGS_METADATA,
     lifespan=lifespan,
-    docs_url=None,   # disajikan secara kustom di bawah dengan injeksi CSS Botanical Precision
+    docs_url="/docs",
     redoc_url="/redoc",
+    swagger_ui_parameters={
+        "docExpansion": "list",
+        "filter": True,
+        "persistAuthorization": True,
+        "displayRequestDuration": True,
+        "defaultModelsExpandDepth": 0,
+    },
 )
 
 _origins = settings.cors_origins_list
@@ -100,39 +96,27 @@ for r in (auth_router, employees_router, stocks_router, plants_router, diagnosis
 
 
 @app.get("/", include_in_schema=False)
-def developer_portal(request: Request):
-    """Serve the 3-column 'Botanical Precision' Developer Portal UI for browsers, or JSON info if explicitly requested."""
+def root(request: Request):
+    """Redirect browser ke Swagger UI `/docs`, atau kembalikan JSON info untuk API client."""
     accept = (request.headers.get("accept") or "").lower()
-    if "application/json" in accept and "text/html" not in accept:
-        return JSONResponse(
-            success_response(
-                {
-                    "name": settings.APP_NAME,
-                    "version": settings.APP_VERSION,
-                    "portal": "/",
-                    "docs": "/docs",
-                    "scalar": "/scalar",
-                    "redoc": "/redoc",
-                },
-                "Lettuce Management API berjalan",
-            )
+    if "text/html" in accept:
+        return RedirectResponse(url="/docs")
+    return JSONResponse(
+        success_response(
+            {
+                "name": settings.APP_NAME,
+                "version": settings.APP_VERSION,
+                "docs": "/docs",
+                "redoc": "/redoc",
+                "openapi": app.openapi_url or "/openapi.json",
+                "health": "/health",
+            },
+            "Lettuce Management API berjalan",
         )
-    return HTMLResponse(render_portal_html())
+    )
 
 
-@app.get("/docs", include_in_schema=False)
-def custom_swagger_ui():
-    """Swagger UI dengan injeksi CSS Botanical Precision + 1-click Role Switcher bar."""
-    return HTMLResponse(render_swagger_html(app.openapi_url or "/openapi.json", settings.APP_NAME))
-
-
-@app.get("/scalar", include_in_schema=False)
-def custom_scalar_ui():
-    """Scalar API Reference dengan tema Botanical Precision."""
-    return HTMLResponse(render_scalar_html(app.openapi_url or "/openapi.json", settings.APP_NAME))
-
-
-@app.get("/health", tags=["System"], summary="Live Telemetry & Health Check")
+@app.get("/health", tags=["System"], summary="Health check")
 def health():
     return success_response(
         {

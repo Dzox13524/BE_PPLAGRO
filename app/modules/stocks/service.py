@@ -12,7 +12,7 @@ from app.common.time import utcnow
 from app.modules.employees.models import User
 from app.modules.plants.models import GrowthRecord, Plant
 from app.modules.stocks.models import InventoryItem, StockMovement
-from app.modules.stocks.schemas import StockCreate, StockMovementCreate, StockUpdate
+from app.modules.stocks.schemas import StockCreate, StockMovementCreate, StockUpdate, StockUseRequest
 
 
 def list_stocks(
@@ -88,7 +88,8 @@ def create_stock(db: Session, data: StockCreate, user: User) -> InventoryItem:
 
 def record_movement(
     db: Session, item: InventoryItem, *, jenis_pergerakan: StockMovementType, jumlah: Decimal,
-    user: User, tanggal=None, keterangan: str | None = None, commit: bool = True,
+    user: User, tanggal=None, keterangan: str | None = None, petugas_nama: str | None = None,
+    commit: bool = True,
 ) -> StockMovement:
     current = Decimal(str(item.jumlah_stok or 0))
     if jenis_pergerakan == StockMovementType.keluar:
@@ -101,9 +102,11 @@ def record_movement(
     else:
         item.jumlah_stok = current + jumlah
 
+    clean_petugas = petugas_nama.strip() if petugas_nama and petugas_nama.strip() else None
     mv = StockMovement(
         inventory_item_id=item.id,
         recorded_by=user.id,
+        petugas_nama=clean_petugas,
         jenis_pergerakan=jenis_pergerakan,
         jumlah=jumlah,
         tanggal=tanggal or utcnow(),
@@ -161,6 +164,38 @@ def add_movement(db: Session, item_id: int, data: StockMovementCreate, user: Use
         db, item, jenis_pergerakan=data.jenis_pergerakan, jumlah=Decimal(str(data.jumlah)),
         user=user, tanggal=data.tanggal, keterangan=data.keterangan, commit=True,
     )
+
+
+def use_stock(db: Session, item_id: int, data: StockUseRequest, user: User) -> dict[str, Any]:
+    """Catat pemakaian barang dari gudang (`keluar`) oleh karyawan/owner dan kurangi jumlah stok."""
+    item = get_stock(db, item_id)
+    qty = Decimal(int(data.jumlah))
+    actor_name = (data.petugas_nama or "").strip() or (user.username or "").strip() or user.nama
+    note = (data.keterangan or "").strip() or f"Pemakaian {item.nama_barang} oleh {actor_name}"
+    mv = record_movement(
+        db, item,
+        jenis_pergerakan=StockMovementType.keluar,
+        jumlah=qty,
+        user=user,
+        keterangan=note,
+        petugas_nama=actor_name,
+        commit=True,
+    )
+    db.refresh(item)
+    sisa = float(item.jumlah_stok or 0)
+    min_qty = float(item.stok_minimum or 0)
+    return {
+        "movement_id": mv.id,
+        "inventory_item_id": item.id,
+        "nama_barang": item.nama_barang,
+        "satuan": item.satuan,
+        "jumlah_dipakai": float(qty),
+        "sisa_stok": sisa,
+        "is_low_stock": sisa <= min_qty,
+        "recorded_by_nama": mv.recorded_by_nama or actor_name,
+        "tanggal": mv.tanggal,
+        "keterangan": mv.keterangan,
+    }
 
 
 def delete_stock(db: Session, item_id: int) -> None:

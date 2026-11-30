@@ -24,13 +24,13 @@ from app.modules.plants.schemas import (
 
 router = APIRouter(
     prefix="/plants",
-    tags=["D. Manajemen Tanaman & Grafik Pertumbuhan (KARYAWAN & OWNER)"],
+    tags=["Plants"],
     dependencies=[Depends(require_karyawan)],
     responses=COMMON_ERROR_RESPONSES,
 )
 
 
-@router.get("", response_model=APIResponse[list[PlantOut] | list[PlantBriefOut]], summary="Lihat semua data tanaman selada")
+@router.get("", response_model=APIResponse[list[PlantOut] | list[PlantBriefOut]], summary="Daftar tanaman")
 def list_plants(
     page: int = Query(1, ge=1),
     per_page: int = Query(10, ge=1, le=100),
@@ -45,7 +45,7 @@ def list_plants(
 
 
 @router.post("", response_model=APIResponse[PlantOut], status_code=status.HTTP_201_CREATED,
-             summary="Tambah data tanaman baru (`plants`)")
+             summary="Tambah tanaman")
 def create_plant(payload: PlantCreate, db: Session = Depends(get_db), user: User = Depends(require_karyawan)):
     plant = service.create_plant(db, payload, user)
     return success_response(PlantOut.model_validate(plant), "Data tanaman berhasil ditambahkan")
@@ -61,20 +61,20 @@ def get_plant(plant_id: int, db: Session = Depends(get_db)):
     return success_response(detail, "Detail tanaman")
 
 
-@router.put("/{plant_id}", response_model=APIResponse[PlantOut], summary="Update data tanaman")
+@router.put("/{plant_id}", response_model=APIResponse[PlantOut], summary="Update tanaman")
 def update_plant(plant_id: int, payload: PlantUpdate, db: Session = Depends(get_db)):
     plant = service.update_plant(db, plant_id, payload)
     return success_response(PlantOut.model_validate(plant), "Data tanaman berhasil diperbarui")
 
 
-@router.delete("/{plant_id}", response_model=APIResponse[None], summary="Hapus data tanaman")
+@router.delete("/{plant_id}", response_model=APIResponse[None], summary="Hapus tanaman")
 def delete_plant(plant_id: int, db: Session = Depends(get_db)):
     service.delete_plant(db, plant_id)
     return success_response(None, "Data tanaman berhasil dihapus")
 
 
 @router.post("/{plant_id}/growth-records", response_model=APIResponse[GrowthRecordOut],
-             status_code=status.HTTP_201_CREATED, summary="Tambah catatan pertumbuhan (`growth_records`)")
+             status_code=status.HTTP_201_CREATED, summary="Tambah catatan pertumbuhan")
 @router.post("/{plant_id}/growth-logs", response_model=APIResponse[GrowthRecordOut],
              status_code=status.HTTP_201_CREATED, include_in_schema=False)
 def add_growth_record(plant_id: int, payload: GrowthRecordCreate, db: Session = Depends(get_db),
@@ -85,7 +85,7 @@ def add_growth_record(plant_id: int, payload: GrowthRecordCreate, db: Session = 
 
 
 @router.get("/{plant_id}/growth-history", response_model=APIResponse[list[GrowthRecordOut]],
-            summary="Riwayat catatan pertumbuhan (`growth_records`) secara kronologis")
+            summary="Riwayat pertumbuhan")
 def growth_history(plant_id: int, db: Session = Depends(get_db)):
     records = service.get_growth_records(db, plant_id)
     return success_response(
@@ -96,21 +96,21 @@ def growth_history(plant_id: int, db: Session = Depends(get_db)):
 
 
 @router.put("/{plant_id}/growth-records/{record_id}", response_model=APIResponse[GrowthRecordOut],
-            summary="Perbarui catatan pertumbuhan (`growth_records`)")
+            summary="Update catatan pertumbuhan")
 def update_growth_record(plant_id: int, record_id: int, payload: GrowthRecordCreate, db: Session = Depends(get_db)):
     rec = service.update_growth_record(db, plant_id, record_id, payload)
     return success_response(GrowthRecordOut.model_validate(rec), "Catatan pertumbuhan berhasil diperbarui")
 
 
 @router.delete("/{plant_id}/growth-records/{record_id}", response_model=APIResponse[None],
-               summary="Hapus catatan pertumbuhan (`growth_records`)")
+               summary="Hapus catatan pertumbuhan")
 def delete_growth_record(plant_id: int, record_id: int, db: Session = Depends(get_db)):
     service.delete_growth_record(db, plant_id, record_id)
     return success_response(None, "Catatan pertumbuhan berhasil dihapus")
 
 
 @router.get("/{plant_id}/growth-chart", response_model=APIResponse[GrowthChartFullOut | GrowthChartOut],
-            summary="Data time-series untuk Growth Chart")
+            summary="Data grafik pertumbuhan")
 def growth_chart(
     plant_id: int,
     label_mode: Literal["day", "date"] = Query("day", description="day = 'HST n', date = tanggal"),

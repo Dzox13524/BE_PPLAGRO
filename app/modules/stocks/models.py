@@ -41,6 +41,7 @@ class StockMovement(CreatedAtMixin, Base):
         ForeignKey("inventory_items.id", ondelete="CASCADE"), nullable=False, index=True
     )
     recorded_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    petugas_nama: Mapped[str | None] = mapped_column(String(100), nullable=True)
     jenis_pergerakan: Mapped[StockMovementType] = mapped_column(
         db_enum(StockMovementType, "stock_movement_type"), nullable=False
     )
@@ -53,7 +54,11 @@ class StockMovement(CreatedAtMixin, Base):
 
     @property
     def recorded_by_nama(self) -> str | None:
-        return self.recorder.nama if self.recorder else None
+        if self.petugas_nama and self.petugas_nama.strip():
+            return self.petugas_nama.strip()
+        if self.recorder:
+            return self.recorder.username or self.recorder.nama
+        return None
 
     @property
     def nama_barang(self) -> str | None:

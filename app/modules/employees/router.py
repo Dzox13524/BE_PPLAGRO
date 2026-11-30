@@ -12,20 +12,20 @@ from app.modules.employees.schemas import EmployeeCreate, EmployeeUpdate, UserOu
 
 router = APIRouter(
     prefix="/employees",
-    tags=["B. Manajemen Karyawan (OWNER)"],
+    tags=["Employees"],
     dependencies=[Depends(require_owner)],
     responses=COMMON_ERROR_RESPONSES,
 )
 
 
 @router.post("", response_model=APIResponse[UserOut], status_code=status.HTTP_201_CREATED,
-             summary="Tambah akun karyawan baru")
+             summary="Tambah karyawan")
 def create_employee(payload: EmployeeCreate, db: Session = Depends(get_db)):
     user = service.create_employee(db, payload)
     return success_response(UserOut.model_validate(user), "Akun karyawan berhasil dibuat")
 
 
-@router.get("", response_model=APIResponse[list[UserOut]], summary="Daftar semua akun karyawan")
+@router.get("", response_model=APIResponse[list[UserOut]], summary="Daftar karyawan")
 def list_employees(
     page: int = Query(1, ge=1),
     per_page: int = Query(10, ge=1, le=100),
@@ -41,19 +41,19 @@ def list_employees(
     )
 
 
-@router.get("/{employee_id}", response_model=APIResponse[UserOut], summary="Detail akun karyawan")
+@router.get("/{employee_id}", response_model=APIResponse[UserOut], summary="Detail karyawan")
 def get_employee(employee_id: int, db: Session = Depends(get_db)):
     return success_response(UserOut.model_validate(service.get_employee(db, employee_id)), "Detail karyawan")
 
 
 @router.put("/{employee_id}", response_model=APIResponse[UserOut],
-            summary="Edit akun karyawan (nama, username, role, reset password)")
+            summary="Update karyawan")
 def update_employee(employee_id: int, payload: EmployeeUpdate, db: Session = Depends(get_db)):
     user = service.update_employee(db, employee_id, payload)
     return success_response(UserOut.model_validate(user), "Akun karyawan berhasil diperbarui")
 
 
-@router.delete("/{employee_id}", response_model=APIResponse[None], summary="Hapus akun karyawan")
+@router.delete("/{employee_id}", response_model=APIResponse[None], summary="Hapus karyawan")
 def delete_employee(
     employee_id: int,
     db: Session = Depends(get_db),

@@ -114,6 +114,8 @@ async def create_diagnosis(
         f"menguning ±{disease_res.image_analysis.get('yellow_ratio', 0):.0%}, "
         f"kecokelatan ±{disease_res.image_analysis.get('brown_ratio', 0):.0%}.",
     ]
+    if disease_res.warning_note:
+        ket_parts.append(f"Peringatan AI: {disease_res.warning_note}")
     if keterangan_tambahan:
         ket_parts.insert(0, f"Catatan: {keterangan_tambahan}")
     ket = " | ".join(ket_parts)

@@ -21,6 +21,7 @@ def _safe_json_loads(raw: str | None, fallback: Any) -> Any:
 
 
 class StockRecommendationItem(BaseModel):
+    inventory_item_id: int | None = None
     product_name: str
     inventory_name: str | None = None
     available: bool
@@ -93,6 +94,18 @@ class _DiagnosisBase(BaseModel):
     @property
     def nutrition_symptoms(self) -> str | None:
         return extract_nutrition_symptoms(self)  # type: ignore[arg-type]
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def disease_warning(self) -> str | None:
+        raw = str(self.keterangan or "").strip()
+        if not raw:
+            return None
+        for seg in raw.split("|"):
+            s = seg.strip()
+            if s.lower().startswith("peringatan ai:"):
+                return s.split(":", 1)[1].strip() or None
+        return None
 
     @computed_field  # type: ignore[prop-decorator]
     @property

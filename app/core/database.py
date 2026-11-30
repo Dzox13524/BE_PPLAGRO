@@ -87,6 +87,10 @@ def _sync_diagnosis_nutrition_columns() -> None:
             for col_name, col_type in needed:
                 if col_name not in existing:
                     conn.execute(text(f"ALTER TABLE diagnosis_records ADD COLUMN {col_name} {col_type}"))
+        if "stock_movements" in tables:
+            mv_cols = {c["name"] for c in insp.get_columns("stock_movements")}
+            if "petugas_nama" not in mv_cols:
+                conn.execute(text("ALTER TABLE stock_movements ADD COLUMN petugas_nama VARCHAR(100)"))
 
 
 def init_db() -> None:

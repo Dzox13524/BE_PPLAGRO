@@ -61,6 +61,37 @@ class StockMovementCreate(BaseModel):
     keterangan: str | None = Field(None, examples=["Penambahan stok nutrisi"])
 
 
+class StockUseRequest(BaseModel):
+    """Permintaan pemakaian barang gudang oleh karyawan/owner (`keluar` otomatis, bilangan bulat)."""
+
+    jumlah: int = Field(..., gt=0, description="Jumlah stok yang digunakan (bilangan bulat >= 1)", examples=[10])
+    petugas_nama: str | None = Field(
+        None,
+        max_length=100,
+        description="Opsional; bila kosong otomatis memakai username akun yang sedang login",
+        examples=["adit"],
+    )
+    keterangan: str | None = Field(
+        None,
+        max_length=500,
+        description="Catatan pemakaian (misal pengisian tandon atau penanganan tanaman)",
+        examples=["Pengisian tandon A / Penanganan Defisiensi Kalium"],
+    )
+
+
+class StockUseOut(BaseModel):
+    movement_id: int
+    inventory_item_id: int
+    nama_barang: str
+    satuan: str
+    jumlah_dipakai: float
+    sisa_stok: float
+    is_low_stock: bool
+    recorded_by_nama: str | None = None
+    tanggal: datetime
+    keterangan: str | None = None
+
+
 class StockMovementOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
