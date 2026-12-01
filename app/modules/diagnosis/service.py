@@ -14,6 +14,7 @@ from app.common.enums import PlantPart, UserRole
 from app.common.exceptions import AppException, NotFoundException
 from app.common.time import utcnow
 from app.modules.diagnosis.cv_detector import lettuce_detector
+from app.modules.diagnosis.leaf_validator import leaf_validator
 from app.modules.diagnosis.models import DiagnosisRecord
 from app.modules.diagnosis.nutrient_detector import nutrition_detector
 from app.modules.diagnosis.recommendations import build_stock_recommendations
@@ -97,7 +98,11 @@ async def create_diagnosis(
 
     saved = await save_upload_image(file, subdir="diagnosis")
     try:
+        await run_in_threadpool(leaf_validator.validate, saved.content)
         disease_res, nut_res = await run_in_threadpool(_run_combined_ai, saved.content, threshold)
+    except AppException:
+        delete_file(saved.relative_path)
+        raise
     except Exception as exc:
         logger.exception("Diagnosis gagal: %s", exc)
         delete_file(saved.relative_path)

@@ -18,6 +18,7 @@ from app.core.config import settings
 from app.core.database import init_db
 from app.modules.auth.router import router as auth_router
 from app.modules.diagnosis.cv_detector import lettuce_detector
+from app.modules.diagnosis.leaf_validator import leaf_validator
 from app.modules.diagnosis.nutrient_detector import nutrition_detector
 from app.modules.diagnosis.router import router as diagnosis_router
 from app.modules.employees.router import router as employees_router
@@ -42,6 +43,8 @@ async def lifespan(_: FastAPI):
     logger.info("AI Diagnosis mode: %s", lettuce_detector.mode)
     nutrition_detector.load(settings.ML_MODELS_DIR)
     logger.info("AI Nutrition mode: %s", nutrition_detector.mode)
+    leaf_validator.load()
+    logger.info("Leaf gate mode: %s", leaf_validator.mode)
     yield
     logger.info("Shutting down %s", settings.APP_NAME)
 

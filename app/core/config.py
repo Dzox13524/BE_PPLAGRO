@@ -2,6 +2,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Root folder project: lettuce-backend-api/
@@ -30,6 +31,20 @@ class Settings(BaseSettings):
     # ----- Database -----
     DATABASE_URL: str = f"sqlite:///{(BASE_DIR / 'hidroponik_selada.db').as_posix()}"
     SQL_ECHO: bool = False
+
+    @field_validator("DATABASE_URL", mode="before")
+    @classmethod
+    def _normalize_database_url(cls, v: str) -> str:
+        if isinstance(v, str):
+            raw = v.strip()
+            if raw.startswith("postgres://"):
+                return "postgresql+psycopg2://" + raw[len("postgres://"):]
+            if raw.startswith("postgresql://"):
+                return "postgresql+psycopg2://" + raw[len("postgresql://"):]
+            if raw.startswith("mysql://"):
+                return "mysql+pymysql://" + raw[len("mysql://"):]
+            return raw
+        return v
 
     # ----- JWT -----
     JWT_SECRET_KEY: str = "dev-secret-key-CHANGE-ME-in-production-please-0123456789"
