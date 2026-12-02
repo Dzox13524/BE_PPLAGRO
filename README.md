@@ -1,7 +1,7 @@
 # 🥬 Hidroponik Selada API (FastAPI)
 
 Backend REST API **Sistem Diagnosis Kesehatan Selada Hidroponik** untuk proyek PPL.
-Struktur tabel & relasi **100% mengikuti ERD `hidroponik_selada`** (`konteks_erd.md`).
+Rancangan lengkap database & ERD terdokumentasi di [docs/DATABASE_ERD.md](docs/DATABASE_ERD.md) dan skema DBML di [docs/hidroponik_selada.dbml](docs/hidroponik_selada.dbml).
 
 ## 🗄️ Pemetaan Tabel ERD → Modul
 

@@ -1,0 +1,248 @@
+Project hidroponik_selada {
+  database_type: 'PostgreSQL'
+  Note: 'Skema database aktual lettuce-backend-api (SQLAlchemy 2.0 ORM)'
+}
+
+// ==============================
+// ENUM
+// ==============================
+
+Enum user_role {
+  owner
+  karyawan
+}
+
+Enum plant_status {
+  pembibitan
+  pertumbuhan
+  siap_panen
+  dipanen
+  mati
+}
+
+Enum inventory_type {
+  bibit
+  nutrisi
+  lainnya
+}
+
+Enum stock_movement_type {
+  masuk
+  keluar
+}
+
+Enum plant_part {
+  daun
+  akar
+  seluruh_tanaman
+}
+
+// ==============================
+// PENGGUNA
+// ==============================
+
+Table users {
+  id integer [pk, increment]
+  nama varchar(100) [not null]
+  username varchar(50) [not null, unique]
+  password varchar(255) [not null]
+  role user_role [not null, default: 'karyawan']
+  created_at timestamp [default: `CURRENT_TIMESTAMP`]
+  updated_at timestamp
+
+  indexes {
+    username
+  }
+}
+
+// ==============================
+// DATA TANAMAN
+// ==============================
+
+Table plants {
+  id integer [pk, increment]
+  created_by integer [not null]
+  kode_tanaman varchar(50) [not null, unique]
+  nama varchar(100) [not null, default: 'Selada']
+  varietas varchar(100)
+  tanggal_tanam date [not null]
+  tanggal_panen date
+  status plant_status [not null, default: 'pembibitan']
+  keterangan text
+  created_at timestamp [default: `CURRENT_TIMESTAMP`]
+  updated_at timestamp
+
+  indexes {
+    created_by
+    kode_tanaman
+  }
+}
+
+// ==============================
+// CATATAN PERTUMBUHAN
+// ==============================
+
+Table growth_records {
+  id integer [pk, increment]
+  plant_id integer [not null]
+  recorded_by integer
+  tanggal_pengamatan datetime [not null]
+  umur_tanaman integer
+
+  // Parameter morfologi
+  tinggi_cm numeric(8,2)
+  jumlah_daun integer
+  berat_gram numeric(8,2)
+
+  // Parameter air dan lingkungan
+  ph_air numeric(4,2)
+  suhu_air numeric(5,2)
+  ec numeric(8,3)
+  suhu_c numeric(5,2)
+  kelembapan_persen numeric(5,2)
+  intensitas_cahaya numeric(10,2)
+
+  // Pelacakan dataset eksternal
+  sumber_data varchar(150)
+  source_record_id varchar(150)
+
+  catatan text
+  created_at timestamp [default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    (plant_id, tanggal_pengamatan) [name: 'ix_growth_records_plant_tanggal']
+    (sumber_data, source_record_id) [name: 'ix_growth_records_sumber_source_id']
+  }
+}
+
+// ==============================
+// HASIL DIAGNOSIS PENYAKIT & NUTRISI
+// ==============================
+
+Table diagnosis_records {
+  id integer [pk, increment]
+  plant_id integer [not null]
+  diagnosed_by integer
+  tanggal_diagnosis datetime [not null]
+
+  image_path varchar(500) [not null]
+  plant_part plant_part [default: 'daun']
+
+  // Output model AI Penyakit
+  kelas_diagnosis varchar(100) [not null]
+  confidence numeric(6,5)
+
+  // Output model AI Nutrisi
+  kelas_nutrisi varchar(150)
+  status_nutrisi varchar(50)
+  nutrition_confidence numeric(6,5)
+  nutrition_predictions_json text
+
+  // Referensi basis pengetahuan
+  disease_info_id integer
+  nutrition_condition_id integer
+
+  model varchar(50) [not null, default: 'SVM']
+  versi_model varchar(50)
+  nutrition_model varchar(50)
+  nutrition_versi_model varchar(100)
+
+  sumber_data varchar(150)
+  keterangan text
+  rekomendasi text
+  created_at timestamp [default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    (plant_id, tanggal_diagnosis) [name: 'ix_diagnosis_records_plant_tanggal']
+    sumber_data [name: 'ix_diagnosis_records_sumber_data']
+  }
+}
+
+// ==============================
+// BASIS PENGETAHUAN
+// ==============================
+
+Table disease_infos {
+  id integer [pk, increment]
+  nama_penyakit varchar(150) [not null]
+  deskripsi text
+  gejala text
+  penanganan_awal text
+  created_at timestamp [default: `CURRENT_TIMESTAMP`]
+  updated_at timestamp
+
+  indexes {
+    nama_penyakit
+  }
+}
+
+Table nutrition_conditions {
+  id integer [pk, increment]
+  nama_kondisi varchar(150) [not null]
+  unsur_nutrisi varchar(100)
+  deskripsi text
+  gejala text
+  penanganan_awal text
+  created_at timestamp [default: `CURRENT_TIMESTAMP`]
+  updated_at timestamp
+
+  indexes {
+    nama_kondisi
+  }
+}
+
+// ==============================
+// INVENTARIS & PERGERAKAN STOK
+// ==============================
+
+Table inventory_items {
+  id integer [pk, increment]
+  nama_barang varchar(150) [not null]
+  jenis inventory_type [not null]
+  satuan varchar(30) [not null]
+  jumlah_stok numeric(12,2) [not null, default: 0]
+  stok_minimum numeric(12,2) [default: 0]
+  keterangan text
+  created_by integer [not null]
+  created_at timestamp [default: `CURRENT_TIMESTAMP`]
+  updated_at timestamp
+
+  indexes {
+    nama_barang
+    jenis
+  }
+}
+
+Table stock_movements {
+  id integer [pk, increment]
+  inventory_item_id integer [not null]
+  recorded_by integer [not null]
+  petugas_nama varchar(100)
+  jenis_pergerakan stock_movement_type [not null]
+  jumlah numeric(12,2) [not null]
+  tanggal datetime [not null]
+  keterangan text
+  created_at timestamp [default: `CURRENT_TIMESTAMP`]
+
+  indexes {
+    inventory_item_id
+  }
+}
+
+// ==============================
+// RELASI
+// ==============================
+
+Ref: plants.created_by > users.id
+
+Ref: growth_records.plant_id > plants.id [delete: cascade]
+Ref: growth_records.recorded_by > users.id [delete: set null]
+
+Ref: diagnosis_records.plant_id > plants.id [delete: cascade]
+Ref: diagnosis_records.diagnosed_by > users.id [delete: set null]
+Ref: diagnosis_records.disease_info_id > disease_infos.id [delete: set null]
+Ref: diagnosis_records.nutrition_condition_id > nutrition_conditions.id [delete: set null]
+
+Ref: inventory_items.created_by > users.id
+Ref: stock_movements.inventory_item_id > inventory_items.id [delete: cascade]
+Ref: stock_movements.recorded_by > users.id
