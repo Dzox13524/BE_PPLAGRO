@@ -5,6 +5,7 @@
 - `plants` & `growth_records`: contoh batch tanaman & riwayat pertumbuhan untuk demo grafik
 """
 import logging
+import random
 import shutil
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -166,61 +167,276 @@ def _seed_knowledge_base(db) -> None:
     db.flush()
 
 
-def _seed_sample_data(db, owner: User, karyawan: User) -> bool:
-    if db.scalar(select(func.count(InventoryItem.id))) or db.scalar(select(func.count(Plant.id))):
-        return False
+DEMO_STOCK_ITEMS: list[dict[str, object]] = [
+    {
+        "supply_key": "ab_mix",
+        "nama_barang": "Nutrisi AB Mix Sayuran Daun",
+        "jenis": InventoryType.nutrisi,
+        "satuan": "pack",
+        "jumlah_stok": 18,
+        "stok_minimum": 5,
+        "keterangan": "Pekatan nutrisi AB Mix sayuran daun hidroponik (5 liter)",
+    },
+    {
+        "supply_key": "calcinit",
+        "nama_barang": "Kalsium Nitrat (Calcinit)",
+        "jenis": InventoryType.nutrisi,
+        "satuan": "kg",
+        "jumlah_stok": 16,
+        "stok_minimum": 5,
+        "keterangan": "Suplemen kalsium nitrat pencegah tip burn & sumber nitrogen nitrat",
+    },
+    {
+        "supply_key": "mkp",
+        "nama_barang": "MKP (Mono Kalium Fosfat)",
+        "jenis": InventoryType.nutrisi,
+        "satuan": "pack",
+        "jumlah_stok": 15,
+        "stok_minimum": 5,
+        "keterangan": "Suplemen mono kalium fosfat cepat serap untuk defisiensi Fosfor & Kalium",
+    },
+    {
+        "supply_key": "k2so4",
+        "nama_barang": "Kalium Sulfat (K2SO4 / ZK)",
+        "jenis": InventoryType.nutrisi,
+        "satuan": "kg",
+        "jumlah_stok": 14,
+        "stok_minimum": 5,
+        "keterangan": "Sumber kalium sulfat (ZK) murni untuk mengatasi defisiensi Kalium",
+    },
+    {
+        "supply_key": "ph_buffer",
+        "nama_barang": "Larutan pH Down / pH Up (Asam Fosfat / KOH)",
+        "jenis": InventoryType.nutrisi,
+        "satuan": "botol",
+        "jumlah_stok": 16,
+        "stok_minimum": 5,
+        "keterangan": "Buffer pH (pH Down / pH Up, asam fosfat / KOH) penstabil pH tandon 5.5 - 6.5",
+    },
+    {
+        "supply_key": "copper_bactericide",
+        "nama_barang": "Bakterisida / Fungisida Tembaga (Copper)",
+        "jenis": InventoryType.lainnya,
+        "satuan": "botol",
+        "jumlah_stok": 12,
+        "stok_minimum": 5,
+        "keterangan": "Bakterisida & fungisida berbahan tembaga (copper) / Bacillus subtilis",
+    },
+    {
+        "supply_key": "oomycete_fungicide",
+        "nama_barang": "Fungisida Oomycete (Mandipropamid / Metalaksil)",
+        "jenis": InventoryType.lainnya,
+        "satuan": "botol",
+        "jumlah_stok": 14,
+        "stok_minimum": 5,
+        "keterangan": "Fungisida spesifik oomycete (mandipropamid / metalaksil / mancozeb) untuk embun bulu",
+    },
+    {
+        "supply_key": "powdery_control",
+        "nama_barang": "Kalium Bikarbonat / Neem Oil",
+        "jenis": InventoryType.lainnya,
+        "satuan": "botol",
+        "jumlah_stok": 15,
+        "stok_minimum": 5,
+        "keterangan": "Fungisida kontak kalium bikarbonat, minyak nimba (neem oil) & Trichoderma",
+    },
+    {
+        "supply_key": "sticky_trap",
+        "nama_barang": "Yellow Sticky Trap (Perangkap Kutu Daun)",
+        "jenis": InventoryType.lainnya,
+        "satuan": "pack",
+        "jumlah_stok": 18,
+        "stok_minimum": 5,
+        "keterangan": "Perangkap kuning (yellow sticky trap) pengendali vektor kutu daun",
+    },
+    {
+        "supply_key": "healthy_seed",
+        "nama_barang": "Bibit Selada Bebas Virus & Rockwool Bersih",
+        "jenis": InventoryType.bibit,
+        "satuan": "pack",
+        "jumlah_stok": 16,
+        "stok_minimum": 5,
+        "keterangan": "Benih bibit selada sehat bersertifikat bebas virus LMV",
+    },
+    {
+        "nama_barang": "Bibit Selada Grand Rapids",
+        "jenis": InventoryType.bibit,
+        "satuan": "biji",
+        "jumlah_stok": 1200,
+        "stok_minimum": 200,
+        "keterangan": "Benih selada keriting hijau unggul untuk sistem NFT",
+    },
+    {
+        "nama_barang": "Bibit Selada Romaine",
+        "jenis": InventoryType.bibit,
+        "satuan": "biji",
+        "jumlah_stok": 180,
+        "stok_minimum": 200,
+        "keterangan": "Stok di bawah batas minimum (contoh peringatan stok menipis)",
+    },
+    {
+        "nama_barang": "Bibit Selada Butterhead",
+        "jenis": InventoryType.bibit,
+        "satuan": "biji",
+        "jumlah_stok": 850,
+        "stok_minimum": 150,
+        "keterangan": "Benih selada daun halus tipe Butterhead",
+    },
+    {
+        "nama_barang": "Rockwool Cultilene",
+        "jenis": InventoryType.lainnya,
+        "satuan": "slab",
+        "jumlah_stok": 25,
+        "stok_minimum": 5,
+        "keterangan": "Media tanam semai hidroponik",
+    },
+    {
+        "nama_barang": "Netpot Hidroponik 5cm",
+        "jenis": InventoryType.lainnya,
+        "satuan": "pcs",
+        "jumlah_stok": 120,
+        "stok_minimum": 150,
+        "keterangan": "Netpot plastik 5 cm (stok menipis, perlu restock)",
+    },
+]
 
+DEMO_USAGE_MOVEMENTS: list[tuple[str, int, int, str, str]] = [
+    ("Nutrisi AB Mix Sayuran Daun", 2, 12, "karyawan", "Pengisian tandon nutrisi Greenhouse A (EC 1.2 mS/cm)"),
+    ("Kalsium Nitrat (Calcinit)", 2, 10, "karyawan", "Suplementasi kalsium pencegah tip burn pada SLD-DEMO-001"),
+    ("Larutan pH Down / pH Up (Asam Fosfat / KOH)", 1, 8, "karyawan", "Penyesuaian pH air tandon dari 7.1 menjadi 6.0"),
+    ("Bibit Selada Grand Rapids", 150, 7, "karyawan", "Penyemaian batch baru di Meja Semai Tray 1"),
+    ("Rockwool Cultilene", 4, 7, "karyawan", "Pemotongan media semai untuk batch Grand Rapids & Red Oakleaf"),
+    ("Yellow Sticky Trap (Perangkap Kutu Daun)", 2, 5, "karyawan", "Pemasangan perangkap kuning di Rak 1 & Rak 2"),
+    ("Kalium Bikarbonat / Neem Oil", 1, 4, "karyawan", "Penyemprotan preventif embun tepung di Greenhouse A"),
+    ("Nutrisi AB Mix Sayuran Daun", 1, 3, "owner", "Penambahan pekatan AB Mix untuk tandon Greenhouse B"),
+    ("MKP (Mono Kalium Fosfat)", 1, 2, "karyawan", "Pemulihan nutrisi Fosfor & Kalium batch SLD-DEMO-003"),
+    ("Bakterisida / Fungisida Tembaga (Copper)", 1, 1, "karyawan", "Sanitasi instalasi pipa NFT & pencegahan bercak bakteri"),
+]
+
+DEMO_PLANT_BATCHES: list[tuple[str, str, str, int, PlantStatus, str, float]] = [
+    ("SLD-DEMO-001", "Selada Keriting", "Grand Rapids", 28, PlantStatus.pertumbuhan,
+     "Greenhouse A - Rak 1 (120 lubang NFT)", 1.0),
+    ("SLD-DEMO-002", "Selada Cos", "Romaine", 14, PlantStatus.pertumbuhan,
+     "Greenhouse A - Rak 2 (80 lubang NFT)", 0.88),
+    ("SLD-DEMO-003", "Selada Mentega", "Butterhead", 36, PlantStatus.siap_panen,
+     "Greenhouse B - Rak 1 (100 lubang NFT)", 1.05),
+    ("SLD-DEMO-004", "Selada Merah", "Red Oakleaf", 6, PlantStatus.pembibitan,
+     "Meja Semai - Tray 1 (150 lubang)", 0.92),
+    ("SLD-DEMO-005", "Selada Keriting Panen", "Grand Rapids", 42, PlantStatus.dipanen,
+     "Greenhouse B - Rak 2 (90 lubang NFT)", 1.02),
+]
+
+
+def seed_demo_inventory_and_plants(
+    db,
+    owner: User,
+    karyawan: User,
+    *,
+    randomize_missing_ai_qty: bool = False,
+) -> dict[str, object]:
+    """Seed stok gudang, riwayat pemakaian (`keluar`), dan batch tanaman + growth records secara idempoten."""
     now = utcnow()
     today = date.today()
-    items = [
-        InventoryItem(
-            nama_barang="Bibit Selada Grand Rapids", jenis=InventoryType.bibit, satuan="biji",
-            jumlah_stok=Decimal("1000.00"), stok_minimum=Decimal("200.00"),
-            keterangan="Benih selada keriting hijau", created_by=owner.id,
-        ),
-        InventoryItem(
-            nama_barang="Bibit Selada Romaine", jenis=InventoryType.bibit, satuan="biji",
-            jumlah_stok=Decimal("150.00"), stok_minimum=Decimal("200.00"),
-            keterangan="Stok di bawah minimum (contoh peringatan)", created_by=owner.id,
-        ),
-        InventoryItem(
-            nama_barang="Nutrisi AB Mix Sayuran Daun", jenis=InventoryType.nutrisi, satuan="pack",
-            jumlah_stok=Decimal("12.00"), stok_minimum=Decimal("3.00"),
-            keterangan="AB Mix 5 liter pekatan", created_by=owner.id,
-        ),
-        InventoryItem(
-            nama_barang="Kalsium Nitrat (Calcinit)", jenis=InventoryType.nutrisi, satuan="kg",
-            jumlah_stok=Decimal("5.00"), stok_minimum=Decimal("2.00"),
-            keterangan="Tambahan pencegah tip burn", created_by=owner.id,
-        ),
-        InventoryItem(
-            nama_barang="Rockwool Cultilene", jenis=InventoryType.lainnya, satuan="slab",
-            jumlah_stok=Decimal("20.00"), stok_minimum=Decimal("5.00"),
-            keterangan="Media tanam semai", created_by=owner.id,
-        ),
-    ]
-    db.add_all(items)
-    db.flush()
-    for it in items:
-        db.add(StockMovement(
-            inventory_item_id=it.id, recorded_by=owner.id, jenis_pergerakan=StockMovementType.masuk,
-            jumlah=it.jumlah_stok, tanggal=now - timedelta(days=30), keterangan="Stok awal (seeder)",
-        ))
 
-    batches = [
-        ("SLD-DEMO-001", "Selada Keriting", "Grand Rapids", 28, PlantStatus.pertumbuhan,
-         "Greenhouse A - Rak 1 (120 lubang NFT)", 1.0),
-        ("SLD-DEMO-002", "Selada Cos", "Romaine", 14, PlantStatus.pertumbuhan,
-         "Greenhouse A - Rak 2 (80 lubang NFT)", 0.85),
-    ]
-    for kode, nama, varietas, age, st, ket, vigor in batches:
+    existing_items = {
+        (it.nama_barang or "").strip().lower(): it
+        for it in db.scalars(select(InventoryItem)).unique().all()
+    }
+    created_items: list[InventoryItem] = []
+    skipped_items: list[str] = []
+
+    for entry in DEMO_STOCK_ITEMS:
+        nama = str(entry["nama_barang"]).strip()
+        key = nama.lower()
+        if key in existing_items:
+            skipped_items.append(nama)
+            continue
+
+        base_qty = int(entry["jumlah_stok"])
+        if randomize_missing_ai_qty and "supply_key" in entry:
+            base_qty = random.randint(12, 35)
+
+        qty = Decimal(base_qty)
+        min_stok = Decimal(int(entry["stok_minimum"]))
+        item = InventoryItem(
+            nama_barang=nama,
+            jenis=entry["jenis"],
+            satuan=str(entry["satuan"]),
+            jumlah_stok=qty,
+            stok_minimum=min_stok,
+            keterangan=str(entry["keterangan"]),
+            created_by=owner.id,
+        )
+        db.add(item)
+        db.flush()
+
+        db.add(StockMovement(
+            inventory_item_id=item.id,
+            recorded_by=owner.id,
+            petugas_nama=owner.username,
+            jenis_pergerakan=StockMovementType.masuk,
+            jumlah=qty,
+            tanggal=now - timedelta(days=20),
+            keterangan="Stok awal gudang (seeder)",
+        ))
+        existing_items[key] = item
+        created_items.append(item)
+
+    # Seed riwayat pemakaian (`keluar`) hanya jika belum ada mutasi keluar sama sekali
+    existing_keluar_count = db.scalar(
+        select(func.count(StockMovement.id)).where(StockMovement.jenis_pergerakan == StockMovementType.keluar)
+    ) or 0
+    created_movements = 0
+    if existing_keluar_count == 0:
+        for nama_barang, qty_int, days_ago, actor_role, note in DEMO_USAGE_MOVEMENTS:
+            item = existing_items.get(nama_barang.strip().lower())
+            if item is None:
+                continue
+            qty_dec = Decimal(qty_int)
+            current_stok = Decimal(str(item.jumlah_stok or 0))
+            if current_stok <= qty_dec:
+                continue
+
+            actor = owner if actor_role == "owner" else karyawan
+            item.jumlah_stok = current_stok - qty_dec
+            db.add(StockMovement(
+                inventory_item_id=item.id,
+                recorded_by=actor.id,
+                petugas_nama=actor.username,
+                jenis_pergerakan=StockMovementType.keluar,
+                jumlah=qty_dec,
+                tanggal=now - timedelta(days=days_ago),
+                keterangan=note,
+            ))
+            created_movements += 1
+
+    # Seed batch tanaman + growth records yang belum ada berdasarkan `kode_tanaman`
+    existing_codes = {
+        (code or "").strip().lower()
+        for code in db.scalars(select(Plant.kode_tanaman)).all()
+    }
+    created_plants: list[Plant] = []
+    created_growth_records = 0
+
+    for kode, nama, varietas, age, st, ket, vigor in DEMO_PLANT_BATCHES:
+        if kode.lower() in existing_codes:
+            continue
         tanam = today - timedelta(days=age)
         plant = Plant(
-            created_by=karyawan.id, kode_tanaman=kode, nama=nama, varietas=varietas,
-            tanggal_tanam=tanam, tanggal_panen=tanam + timedelta(days=40), status=st, keterangan=ket,
+            created_by=karyawan.id,
+            kode_tanaman=kode,
+            nama=nama,
+            varietas=varietas,
+            tanggal_tanam=tanam,
+            tanggal_panen=tanam + timedelta(days=40),
+            status=st,
+            keterangan=ket,
         )
         db.add(plant)
         db.flush()
+        created_plants.append(plant)
+        existing_codes.add(kode.lower())
+
         for day in range(3, age + 1, 4):
             obs_dt = datetime.combine(tanam + timedelta(days=day), datetime.min.time()).replace(hour=8)
             ec_val = round(0.9 + day * 0.015, 3)
@@ -241,7 +457,20 @@ def _seed_sample_data(db, owner: User, karyawan: User) -> bool:
                 sumber_data="internal",
                 catatan=f"Pengamatan rutin HST {day}",
             ))
-    return True
+            created_growth_records += 1
+
+    return {
+        "created_items": created_items,
+        "skipped_items": skipped_items,
+        "created_movements": created_movements,
+        "created_plants": created_plants,
+        "created_growth_records": created_growth_records,
+    }
+
+
+def _seed_sample_data(db, owner: User, karyawan: User) -> bool:
+    result = seed_demo_inventory_and_plants(db, owner, karyawan)
+    return bool(result["created_items"] or result["created_movements"] or result["created_plants"])
 
 
 def _ensure_seed_diagnosis_image(filename: str, source_name: str, rgb_color: tuple[int, int, int]) -> str:

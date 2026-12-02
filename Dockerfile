@@ -14,6 +14,7 @@ RUN pip install --upgrade pip \
     && python -c "from torchvision.models.detection import SSDLite320_MobileNet_V3_Large_Weights, ssdlite320_mobilenet_v3_large; ssdlite320_mobilenet_v3_large(weights=SSDLite320_MobileNet_V3_Large_Weights.DEFAULT)"
 
 COPY app ./app
+COPY scripts ./scripts
 COPY ml_models ./ml_models
 RUN mkdir -p /app/uploads
 
